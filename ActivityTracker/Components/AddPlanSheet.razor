@@ -1,0 +1,170 @@
+<div class="backdrop" @onclick="Close"></div>
+
+<div class="sheet">
+    <div class="grip"></div>
+    <h2>@(isEdit ? "Edit plan" : "New plan")</h2>
+
+    <label>Plan name</label>
+    <input class="field" @bind="plan.Name" @bind:event="oninput" placeholder="e.g. Morning walk" />
+
+    <label>Category</label>
+    <select class="field" @bind="plan.Category">
+        @foreach (var c in Categories)
+        {
+            <option value="@c">@c</option>
+        }
+    </select>
+
+    @if (!isEdit)
+    {
+        <label>Type</label>
+        <div class="seg">
+            <button type="button" class="@(plan.Type == PlanType.YesNo ? "on" : "")"
+                    @onclick="() => plan.Type = PlanType.YesNo">Yes / No</button>
+            <button type="button" class="@(plan.Type == PlanType.Time ? "on" : "")"
+                    @onclick="() => plan.Type = PlanType.Time">Time</button>
+        </div>
+    }
+
+    @if (plan.Type == PlanType.Time)
+    {
+        <label>Target time</label>
+        <div class="row">
+            <input type="number" class="field" min="0" max="24" @bind="hours" /> <span>hr</span>
+            <input type="number" class="field" min="0" max="59" @bind="minutes" /> <span>min</span>
+        </div>
+    }
+
+    @if (!isEdit)
+    {
+        <label>Repeat</label>
+        <div class="seg">
+            @foreach (var r in Enum.GetValues<RepeatType>())
+            {
+                <button type="button" class="@(plan.Repeat == r ? "on" : "")"
+                        @onclick="() => plan.Repeat = r">@r</button>
+            }
+        </div>
+
+        @if (plan.Repeat == RepeatType.Weekly)
+        {
+            <label>On these days</label>
+            <div class="chips">
+                @foreach (var d in WeekDays)
+                {
+                    <button type="button" class="chip @(plan.Days.Contains(d) ? "on" : "")"
+                            @onclick="() => ToggleDay(d)">@d.ToString()[..3]</button>
+                }
+            </div>
+        }
+
+        @if (plan.Repeat == RepeatType.Monthly)
+        {
+            <label>Day of the month</label>
+            <input type="number" class="field" min="1" max="31" @bind="plan.DayOfMonth" />
+        }
+
+        <label>Start date</label>
+        <input type="date" class="field" @bind="plan.StartDate" />
+    }
+    else
+    {
+        <p class="locked">🔒 Type and repeat can't be changed here, because it would rewrite your old reports. To change them, delete this plan and create a new one. Your old history stays in Reports.</p>
+    }
+
+    <label>Deadline / end date (optional)</label>
+    <input type="date" class="field" @bind="plan.EndDate" />
+
+    @if (error is not null)
+    {
+        <p class="error">@error</p>
+    }
+
+    <div class="actions">
+        <button type="button" @onclick="Close">Cancel</button>
+        <button type="button" class="save" @onclick="Save">@(isEdit ? "Save changes" : "Save plan")</button>
+    </div>
+</div>
+
+@code {
+    [Parameter] public Plan? Existing { get; set; }
+    [Parameter] public EventCallback<Plan> OnSave { get; set; }
+    [Parameter] public EventCallback OnClose { get; set; }
+
+    private static readonly string[] Categories = { "Exercise", "Self care", "Study", "Work", "Other" };
+    private static readonly DayOfWeek[] WeekDays =
+    {
+        DayOfWeek.Monday, DayOfWeek.Tuesday, DayOfWeek.Wednesday, DayOfWeek.Thursday,
+        DayOfWeek.Friday, DayOfWeek.Saturday, DayOfWeek.Sunday
+    };
+
+    private Plan plan = new();
+    private int hours = 1;
+    private int minutes = 0;
+    private string? error;
+
+    private bool isEdit => Existing is not null;
+
+    protected override void OnInitialized()
+    {
+        if (Existing is null) return;
+
+        plan = new Plan
+        {
+            Id = Existing.Id,
+            Name = Existing.Name,
+            Category = Existing.Category,
+            Type = Existing.Type,
+            TargetMinutes = Existing.TargetMinutes,
+            Repeat = Existing.Repeat,
+            Days = new List<DayOfWeek>(Existing.Days),
+            DayOfMonth = Existing.DayOfMonth,
+            StartDate = Existing.StartDate,
+            EndDate = Existing.EndDate,
+            Archived = Existing.Archived,
+            ArchivedOn = Existing.ArchivedOn
+        };
+        hours = plan.TargetMinutes / 60;
+        minutes = plan.TargetMinutes % 60;
+    }
+
+    private void ToggleDay(DayOfWeek d)
+    {
+        if (!plan.Days.Remove(d)) plan.Days.Add(d);
+    }
+
+    private async Task Close() => await OnClose.InvokeAsync();
+
+    private async Task Save()
+    {
+        error = null;
+
+        if (string.IsNullOrWhiteSpace(plan.Name))
+        {
+            error = "Please enter a plan name.";
+            return;
+        }
+        if (plan.Type == PlanType.Time)
+        {
+            plan.TargetMinutes = hours * 60 + minutes;
+            if (plan.TargetMinutes <= 0)
+            {
+                error = "Please set a target time.";
+                return;
+            }
+        }
+        if (plan.Repeat == RepeatType.Weekly && plan.Days.Count == 0)
+        {
+            error = "Pick at least one day.";
+            return;
+        }
+        if (plan.EndDate is not null && plan.EndDate < plan.StartDate)
+        {
+            error = "End date can't be before the start date.";
+            return;
+        }
+
+        plan.Name = plan.Name.Trim();
+        await OnSave.InvokeAsync(plan);
+    }
+}

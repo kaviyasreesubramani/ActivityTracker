@@ -1,0 +1,109 @@
+@page "/today"
+@inject PlanService PlanStore
+@inject LogService LogStore
+
+<PageTitle>My Day</PageTitle>
+
+<a class="back" href="">← Home</a>
+<h1>My Day</h1>
+<MyDayTabs />
+
+@if (!loaded)
+{
+    <p class="muted">Loading…</p>
+}
+else
+{
+    <div class="datebar">
+        <button @onclick="PrevDay">‹</button>
+        <div class="datetext">
+            <strong>@DayLabel</strong>
+            <small>@date.ToString("dddd, d MMM yyyy")</small>
+        </div>
+        <button @onclick="NextDay" disabled="@(date >= today)">›</button>
+    </div>
+
+    @if (!allPlans.Any(p => !p.Archived))
+    {
+        <div class="empty">
+            <div class="big">🌱</div>
+            <p>You haven't made any plans yet.</p>
+            <a class="link-btn" href="myday">Create your first plan</a>
+        </div>
+    }
+    else if (plansToday.Count == 0)
+    {
+        <div class="empty">
+            <div class="big">🎉</div>
+            <p>Nothing planned for this day.</p>
+        </div>
+    }
+    else
+    {
+        <div class="summary">
+            <span>Logged <strong>@loggedCount</strong> of @plansToday.Count</span>
+            <span>Day score <strong>@DayScore%</strong></span>
+        </div>
+
+        @foreach (var p in plansToday)
+        {
+            <LogCard @key="@(p.Id + date.ToString("O"))" Plan="p" Entry="GetLog(p)" Date="date" OnLogged="HandleLogged" />
+        }
+    }
+}
+
+@code {
+    private readonly DateOnly today = DateOnly.FromDateTime(DateTime.Today);
+    private DateOnly date;
+    private bool loaded;
+
+    private List<Plan> allPlans = new();
+    private List<Plan> plansToday = new();
+    private List<LogEntry> logs = new();
+
+    protected override async Task OnInitializedAsync()
+    {
+        date = today;
+        await LoadDay();
+        loaded = true;
+    }
+
+    private async Task LoadDay()
+    {
+        allPlans = await PlanStore.GetAllPlansAsync();
+        plansToday = allPlans.Where(p => PlanSchedule.IsScheduledOn(p, date)).ToList();
+        logs = await LogStore.GetForDateAsync(date);
+    }
+
+    private LogEntry? GetLog(Plan p) => logs.FirstOrDefault(l => l.PlanId == p.Id);
+
+    private int loggedCount => plansToday.Count(p => GetLog(p) is not null);
+
+    private int DayScore => plansToday.Count == 0
+        ? 0
+        : (int)Math.Round(plansToday.Sum(p => GetLog(p)?.Percent ?? 0) / (double)plansToday.Count);
+
+    private string DayLabel =>
+        date == today ? "Today" :
+        date == today.AddDays(-1) ? "Yesterday" :
+        date.ToString("ddd, d MMM");
+
+    private async Task PrevDay()
+    {
+        date = date.AddDays(-1);
+        await LoadDay();
+    }
+
+    private async Task NextDay()
+    {
+        if (date >= today) return;
+        date = date.AddDays(1);
+        await LoadDay();
+    }
+
+    private async Task HandleLogged(LogEntry entry)
+    {
+        await LogStore.SaveAsync(entry);
+        logs = await LogStore.GetForDateAsync(date);
+    }
+}

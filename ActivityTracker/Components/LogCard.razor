@@ -1,0 +1,93 @@
+<div class="card-log @StateClass">
+    <div class="head">
+        <div>
+            <div class="name">@Plan.Name</div>
+            <div class="meta">@Plan.Category@(Plan.Type == PlanType.Time ? $" · target {Fmt(Plan.TargetMinutes)}" : "")</div>
+        </div>
+        @if (Entry is not null)
+        {
+            <span class="pct">@(Entry.Skipped ? "Skipped" : Entry.Percent + "%")</span>
+        }
+    </div>
+
+    @if (Plan.Type == PlanType.YesNo)
+    {
+        <div class="opts">
+            <button class="@Btn(100)" @onclick="() => LogYesNo(100)">✅ Completed</button>
+            <button class="@Btn(50)" @onclick="() => LogYesNo(50)">🟡 Partially</button>
+            <button class="@Btn(0)" @onclick="() => LogYesNo(0)">❌ Not done</button>
+        </div>
+    }
+    else
+    {
+        <div class="time-row">
+            <input type="number" min="0" max="24" @bind="hours" /> <span>hr</span>
+            <input type="number" min="0" max="59" @bind="minutes" /> <span>min</span>
+            <button class="save-time" @onclick="LogTime">Save</button>
+        </div>
+    }
+
+    <div class="foot">
+        <input class="note" placeholder="Note (optional)" @bind="note" @bind:after="NoteChanged" />
+        <button class="skip @(Entry?.Skipped == true ? "on" : "")" @onclick="LogSkip">⏭ Skip</button>
+    </div>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public Plan Plan { get; set; } = default!;
+    [Parameter] public LogEntry? Entry { get; set; }
+    [Parameter] public DateOnly Date { get; set; }
+    [Parameter] public EventCallback<LogEntry> OnLogged { get; set; }
+
+    private int hours;
+    private int minutes;
+    private string note = "";
+
+    protected override void OnInitialized()
+    {
+        if (Entry is not null)
+        {
+            hours = Entry.ActualMinutes / 60;
+            minutes = Entry.ActualMinutes % 60;
+            note = Entry.Note;
+        }
+    }
+
+    private string StateClass =>
+        Entry is null ? "" :
+        Entry.Skipped ? "skipped" :
+        Entry.Percent >= 80 ? "good" : Entry.Percent >= 50 ? "mid" : "low";
+
+    private string Btn(int value) =>
+        Entry is not null && !Entry.Skipped && Entry.Percent == value ? "opt on" : "opt";
+
+    private static string Fmt(int m) => $"{m / 60}h {m % 60}m";
+
+    private Task LogYesNo(int percent) => Emit(percent, 0, false);
+
+    private Task LogSkip() => Emit(0, 0, true);
+
+    private Task LogTime()
+    {
+        var actual = hours * 60 + minutes;
+        var percent = Plan.TargetMinutes <= 0
+            ? 0
+            : (int)Math.Min(100, Math.Round(actual * 100.0 / Plan.TargetMinutes));
+        return Emit(percent, actual, false);
+    }
+
+    private Task NoteChanged() =>
+        Entry is null ? Task.CompletedTask : Emit(Entry.Percent, Entry.ActualMinutes, Entry.Skipped);
+
+    private Task Emit(int percent, int actualMinutes, bool skipped) =>
+        OnLogged.InvokeAsync(new LogEntry
+        {
+            Id = Entry?.Id ?? Guid.NewGuid(),
+            PlanId = Plan.Id,
+            Date = Date,
+            Percent = percent,
+            ActualMinutes = actualMinutes,
+            Skipped = skipped,
+            Note = note.Trim()
+        });
+}

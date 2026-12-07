@@ -1,0 +1,12 @@
+.box {
+    background: #fff; border-radius: 16px; padding: 1rem 1.1rem;
+    margin-bottom: 1rem; box-shadow: 0 2px 8px rgba(0,0,0,.07);
+}
+.box h3 { margin: 0 0 .4rem; }
+.primary {
+    background: #6366f1; color: #fff; border: none; border-radius: 12px;
+    padding: .75rem 1.3rem; font-weight: 600; font-size: 1rem;
+}
+.msg { padding: .7rem .9rem; border-radius: 12px; font-size: .95rem; }
+.msg.ok { background: #d1fae5; color: #065f46; }
+.msg.err { background: #fee2e2; color: #991b1b; }

@@ -1,0 +1,311 @@
+@page "/reports"
+@inject PlanService PlanStore
+@inject LogService LogStore
+
+<PageTitle>My Day · Reports</PageTitle>
+
+<a class="back" href="">← Home</a>
+<h1>My Day</h1>
+<MyDayTabs />
+
+@if (!loaded)
+{
+    <p class="muted">Loading…</p>
+}
+else
+{
+    <div class="seg">
+        @foreach (var v in Enum.GetValues<ReportView>())
+        {
+            <button class="@(view == v ? "on" : "")" @onclick="() => SetView(v)">@v</button>
+        }
+    </div>
+
+    <div class="nav">
+        <button @onclick="() => Shift(-1)">‹</button>
+        <strong>@PeriodLabel</strong>
+        <button @onclick="() => Shift(1)" disabled="@(end >= today)">›</button>
+    </div>
+
+    <div class="hero">
+        <div class="ring @Tone(overall)">@(overall is null ? "–" : overall + "%")</div>
+        <div class="hero-text">
+            <strong>@(view == ReportView.Day ? "Day score" : "Overall score")</strong><br />
+            <small>@HeroNote</small>
+        </div>
+    </div>
+
+    @if (view == ReportView.Day)
+    {
+        <h3>Plans</h3>
+        @if (dayItems.Count == 0)
+        {
+            <p class="muted">No plans on this day.</p>
+        }
+        @for (var i = 0; i < dayItems.Count; i++)
+        {
+            var item = dayItems[i];
+            <div class="stat @(item.Plan.Archived ? "gone" : "")">
+                <span class="rank">@(i + 1))</span>
+                <div class="stat-body">
+                    <div class="stat-top">
+                        <span class="stat-name">
+                            @CategoryInfo.Icon(item.Plan.Category) @item.Plan.Name
+                            @if (item.Plan.Archived) { <em>deleted</em> }
+                        </span>
+                        <b>@ItemStatus(item)</b>
+                    </div>
+                    @if (item.Logged && !item.Skipped)
+                    {
+                        <div class="track-h"><div class="fill-h @Tone(item.Percent)" style="width:@(item.Percent)%"></div></div>
+                    }
+                    @if (item.Minutes > 0)
+                    {
+                        <small>@Fmt(item.Minutes) done</small>
+                    }
+                </div>
+            </div>
+        }
+    }
+    else
+    {
+        @if (view == ReportView.Month)
+        {
+            <div class="cal">
+                @foreach (var h in Dow)
+                {
+                    <span class="dow">@h</span>
+                }
+                @for (var i = 0; i < lead; i++)
+                {
+                    <span></span>
+                }
+                @foreach (var c in bars)
+                {
+                    <div class="cell @Tone(c.Value)">
+                        <small>@c.Label</small>
+                        <b>@(c.Value?.ToString() ?? "")</b>
+                    </div>
+                }
+            </div>
+        }
+        else
+        {
+            <div class="chart">
+                @foreach (var b in bars)
+                {
+                    <div class="col">
+                        <span class="val">@(b.Value?.ToString() ?? "–")</span>
+                        <div class="track">
+                            <div class="fill @Tone(b.Value)" style="height:@(b.Value ?? 0)%"></div>
+                        </div>
+                        <span class="lbl">@b.Label</span>
+                    </div>
+                }
+            </div>
+        }
+
+        @if (planStats.Count >= 2)
+        {
+            <p class="insight">
+                ⭐ Best: <b>@planStats.First().Plan.Name</b> (@(planStats.First().Percent)%)
+                · 🎯 Needs work: <b>@planStats.Last().Plan.Name</b> (@(planStats.Last().Percent)%)
+            </p>
+        }
+
+        <h3>By plan</h3>
+        @if (planStats.Count == 0)
+        {
+            <p class="muted">No logged data in this period yet.</p>
+        }
+        @for (var i = 0; i < planStats.Count; i++)
+        {
+            var s = planStats[i];
+            <div class="stat @(s.Plan.Archived ? "gone" : "")">
+                <span class="rank">@(i + 1))</span>
+                <div class="stat-body">
+                    <div class="stat-top">
+                        <span class="stat-name">
+                            @CategoryInfo.Icon(s.Plan.Category) @s.Plan.Name
+                            @if (s.Plan.Archived) { <em>deleted</em> }
+                        </span>
+                        <b>@(s.Percent)%</b>
+                    </div>
+                    <div class="track-h"><div class="fill-h @Tone(s.Percent)" style="width:@(s.Percent)%"></div></div>
+                    <small>@s.Days day(s)@(s.Minutes > 0 ? " · " + Fmt(s.Minutes) + " total" : "")</small>
+                </div>
+            </div>
+        }
+
+        <h3>By category</h3>
+        @for (var i = 0; i < catStats.Count; i++)
+        {
+            var c = catStats[i];
+            <div class="stat">
+                <span class="rank">@(i + 1))</span>
+                <div class="stat-body">
+                    <div class="stat-top">
+                        <span class="stat-name">@CategoryInfo.Icon(c.Name) @c.Name</span>
+                        <b>@(c.Percent)%</b>
+                    </div>
+                    <div class="track-h"><div class="fill-h @Tone(c.Percent)" style="width:@(c.Percent)%"></div></div>
+                </div>
+            </div>
+        }
+    }
+}
+
+@code {
+    enum ReportView { Day, Week, Month, Year }
+    record Bar(string Label, int? Value);
+    record PlanStat(Plan Plan, int Percent, int Days, int Minutes);
+    record CatStat(string Name, int Percent);
+
+    private static readonly string[] Dow = { "M", "T", "W", "T", "F", "S", "S" };
+
+    private readonly DateOnly today = DateOnly.FromDateTime(DateTime.Today);
+    private bool loaded;
+    private ReportView view = ReportView.Week;
+    private DateOnly anchor;
+    private DateOnly start, end;
+    private int lead;
+
+    private List<Plan> plans = new();
+    private List<LogEntry> logs = new();
+    private List<DayResult> days = new();
+
+    private int? overall;
+    private List<Bar> bars = new();
+    private List<PlanStat> planStats = new();
+    private List<CatStat> catStats = new();
+    private List<PlanResult> dayItems = new();
+
+    protected override async Task OnInitializedAsync()
+    {
+        anchor = today;
+        plans = await PlanStore.GetAllPlansAsync();
+        logs = await LogStore.GetAllAsync();
+        Recalc();
+        loaded = true;
+    }
+
+    private void SetView(ReportView v)
+    {
+        view = v;
+        Recalc();
+    }
+
+    private void Shift(int dir)
+    {
+        if (dir > 0 && end >= today) return;
+        anchor = view switch
+        {
+            ReportView.Day => anchor.AddDays(dir),
+            ReportView.Week => anchor.AddDays(7 * dir),
+            ReportView.Month => anchor.AddMonths(dir),
+            _ => anchor.AddYears(dir)
+        };
+        Recalc();
+    }
+
+    private void Recalc()
+    {
+        if (anchor > today) anchor = today;
+
+        switch (view)
+        {
+            case ReportView.Day:
+                start = end = anchor;
+                break;
+            case ReportView.Week:
+                start = anchor.AddDays(-(((int)anchor.DayOfWeek + 6) % 7));
+                end = start.AddDays(6);
+                break;
+            case ReportView.Month:
+                start = new DateOnly(anchor.Year, anchor.Month, 1);
+                end = start.AddMonths(1).AddDays(-1);
+                break;
+            default:
+                start = new DateOnly(anchor.Year, 1, 1);
+                end = new DateOnly(anchor.Year, 12, 31);
+                break;
+        }
+
+        days = ReportBuilder.BuildDays(plans, logs, start, end, today);
+        var counted = days.Where(d => d.Score is not null).ToList();
+
+        overall = counted.Count == 0 ? null : (int)Math.Round(counted.Average(d => d.Score!.Value));
+        dayItems = days.FirstOrDefault()?.Items ?? new List<PlanResult>();
+        lead = ((int)start.DayOfWeek + 6) % 7;
+
+        var items = days.Where(d => d.Counted).SelectMany(d => d.Items).Where(i => !i.Skipped).ToList();
+        planStats = items
+            .GroupBy(i => i.Plan.Id)
+            .Select(g => new PlanStat(
+                g.First().Plan,
+                (int)Math.Round(g.Average(i => i.Percent)),
+                g.Count(),
+                g.Sum(i => i.Minutes)))
+            .OrderByDescending(s => s.Percent)
+            .ToList();
+
+        catStats = items
+            .GroupBy(i => i.Plan.Category)
+            .Select(g => new CatStat(g.Key, (int)Math.Round(g.Average(i => i.Percent))))
+            .OrderByDescending(c => c.Percent)
+            .ToList();
+
+        bars = view switch
+        {
+            ReportView.Week => Enumerable.Range(0, 7)
+                .Select(i => start.AddDays(i))
+                .Select(d => new Bar(d.ToString("ddd"), ScoreOn(d)))
+                .ToList(),
+            ReportView.Month => Enumerable.Range(0, end.Day)
+                .Select(i => start.AddDays(i))
+                .Select(d => new Bar(d.Day.ToString(), ScoreOn(d)))
+                .ToList(),
+            ReportView.Year => Enumerable.Range(1, 12)
+                .Select(m =>
+                {
+                    var s = days.Where(x => x.Date.Month == m && x.Score is not null)
+                                .Select(x => x.Score!.Value).ToList();
+                    return new Bar(new DateOnly(2000, m, 1).ToString("MMM"),
+                                   s.Count == 0 ? null : (int)Math.Round(s.Average()));
+                })
+                .ToList(),
+            _ => new List<Bar>()
+        };
+    }
+
+    private int? ScoreOn(DateOnly d) => days.FirstOrDefault(x => x.Date == d)?.Score;
+
+    private string PeriodLabel => view switch
+    {
+        ReportView.Day => start == today ? "Today"
+                        : start == today.AddDays(-1) ? "Yesterday"
+                        : start.ToString("ddd, d MMM yyyy"),
+        ReportView.Week => $"{start:d MMM} – {end:d MMM yyyy}",
+        ReportView.Month => start.ToString("MMMM yyyy"),
+        _ => start.Year.ToString()
+    };
+
+    private string HeroNote
+    {
+        get
+        {
+            var n = days.Count(d => d.Score is not null);
+            if (view == ReportView.Day)
+                return overall is null ? "In progress or nothing planned" : "Average of all plans that day";
+            return n == 0 ? "No counted days yet" : $"Based on {n} day(s) with plans";
+        }
+    }
+
+    private string ItemStatus(PlanResult i) =>
+    i.Skipped ? "Skipped" : i.Logged ? i.Percent + "%" : (start == today ? "Not logged yet" : "Missed · 0%");
+
+    private static string Fmt(int m) => $"{m / 60}h {m % 60}m";
+
+    private static string Tone(int? v) =>
+        v is null ? "none" : v >= 80 ? "good" : v >= 50 ? "mid" : "low";
+}

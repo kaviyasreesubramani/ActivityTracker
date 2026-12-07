@@ -1,0 +1,116 @@
+@page "/myday"
+@inject PlanService Store
+@inject IJSRuntime JS
+
+<PageTitle>My Day</PageTitle>
+
+<a class="back" href="">← Home</a>
+<h1>My Day</h1>
+<MyDayTabs />
+
+@if (plans is null)
+{
+    <p class="muted">Loading…</p>
+}
+else if (plans.Count == 0)
+{
+    <div class="empty">
+        <div class="big">🌱</div>
+        <p class="quote">“A goal without a plan is just a wish.”</p>
+        <button class="plan-btn" @onclick="OpenSheet">
+            <span class="plan-btn-icon">✨</span>
+            <span class="plan-btn-text">
+                <strong>Plan your day</strong>
+                <small>Add your first plan</small>
+            </span>
+            <span class="plan-btn-arrow">→</span>
+        </button>
+    </div>
+}
+else
+{
+    <p class="tip">💡 Log your progress every night in the <b>Today</b> tab.</p>
+    <button class="add-btn" @onclick="OpenSheet">＋ Add plan</button>
+
+    @for (var i = 0; i < plans.Count; i++)
+    {
+        var p = plans[i];
+        <div class="plan">
+            <span class="num">@(i + 1))</span>
+            <span class="cat-ico">@CategoryInfo.Icon(p.Category)</span>
+            <div class="plan-info">
+                <div class="plan-name">@p.Name</div>
+                <div class="plan-meta">@p.Category · @Describe(p)</div>
+            </div>
+            <button class="edit" @onclick="() => EditPlan(p)" aria-label="Edit plan">✏️</button>
+            <button class="del" @onclick="() => DeletePlan(p)" aria-label="Delete plan">🗑️</button>
+        </div>
+    }
+}
+
+@if (showSheet)
+{
+    <AddPlanSheet Existing="editing" OnSave="SavePlan" OnClose="CloseSheet" />
+}
+
+@code {
+    private List<Plan>? plans;
+    private bool showSheet;
+    private Plan? editing;
+
+    protected override async Task OnInitializedAsync() =>
+        plans = await Store.GetPlansAsync();
+
+    private void OpenSheet()
+    {
+        editing = null;
+        showSheet = true;
+    }
+
+    private void EditPlan(Plan p)
+    {
+        editing = p;
+        showSheet = true;
+    }
+
+    private void CloseSheet()
+    {
+        showSheet = false;
+        editing = null;
+    }
+
+    private async Task SavePlan(Plan plan)
+    {
+        if (editing is null) await Store.AddPlanAsync(plan);
+        else await Store.UpdatePlanAsync(plan);
+
+        plans = await Store.GetPlansAsync();
+        CloseSheet();
+    }
+
+    private async Task DeletePlan(Plan p)
+    {
+        var sure = await JS.InvokeAsync<bool>("confirm", $"Delete \"{p.Name}\"? Your past logs stay in reports.");
+        if (!sure) return;
+
+        await Store.ArchivePlanAsync(p.Id);
+        plans = await Store.GetPlansAsync();
+    }
+
+    private static string Describe(Plan p)
+    {
+        var type = p.Type == PlanType.Time
+            ? $"{p.TargetMinutes / 60}h {p.TargetMinutes % 60}m"
+            : "Yes/No";
+
+        var repeat = p.Repeat switch
+        {
+            RepeatType.Once => "Once",
+            RepeatType.Daily => "Every day",
+            RepeatType.Weekly => string.Join(", ", p.Days.Select(d => d.ToString()[..3])),
+            RepeatType.Monthly => $"Monthly on day {p.DayOfMonth}",
+            _ => ""
+        };
+        return $"{type} · {repeat}";
+    }
+}

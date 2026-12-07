@@ -1,0 +1,68 @@
+@page "/backup"
+@inject BackupService BackupStore
+@inject IJSRuntime JS
+
+<PageTitle>Backup</PageTitle>
+
+<a class="back" href="">← Home</a>
+<h1>Backup</h1>
+
+<div class="box">
+    <h3>⬇️ Download backup</h3>
+    <p>Saves all your plans and logs into one file. Keep a copy in Google Drive or send it to yourself on WhatsApp.</p>
+    <p class="muted">Last backup: @(lastBackup ?? "never")</p>
+    <button class="primary" @onclick="Export">Download backup</button>
+</div>
+
+<div class="box">
+    <h3>⬆️ Restore backup</h3>
+    <p>Loads a backup file. <b>This replaces everything currently in the app.</b></p>
+    <InputFile OnChange="Import" accept=".json" />
+</div>
+
+@if (message is not null)
+{
+    <p class="msg @(isError ? "err" : "ok")">@message</p>
+}
+
+@code {
+    private string? lastBackup;
+    private string? message;
+    private bool isError;
+
+    protected override async Task OnInitializedAsync() =>
+        lastBackup = await BackupStore.GetLastBackupAsync();
+
+    private async Task Export()
+    {
+        await BackupStore.ExportAsync();
+        lastBackup = await BackupStore.GetLastBackupAsync();
+        Say("Backup downloaded. Check your Downloads folder.", false);
+    }
+
+    private async Task Import(InputFileChangeEventArgs e)
+    {
+        try
+        {
+            using var reader = new StreamReader(e.File.OpenReadStream(5_000_000));
+            var json = await reader.ReadToEndAsync();
+
+            var ok = await JS.InvokeAsync<bool>("confirm",
+                "This will replace all current data with the backup. Continue?");
+            if (!ok) return;
+
+            var (plans, logs) = await BackupStore.ImportAsync(json);
+            Say($"Restored {plans} plan(s) and {logs} log(s).", false);
+        }
+        catch (Exception ex)
+        {
+            Say("Could not read that file: " + ex.Message, true);
+        }
+    }
+
+    private void Say(string text, bool error)
+    {
+        message = text;
+        isError = error;
+    }
+}

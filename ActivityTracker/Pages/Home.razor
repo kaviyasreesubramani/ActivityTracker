@@ -1,0 +1,46 @@
+﻿@page "/"
+
+<PageTitle>Daily Tracker</PageTitle>
+
+<div class="home">
+    <header class="greeting">
+        <p class="date">@DateTime.Now.ToString("dddd, d MMMM yyyy")</p>
+        <h1>@Greeting</h1>
+    </header>
+
+    <div class="tiles">
+        @foreach (var t in trackers)
+        {
+            <a class="tile" href="@t.Link" style="--accent:@t.Color">
+                <span class="icon">@t.Icon</span>
+                <span class="title">@t.Title</span>
+                <span class="sub">@t.Subtitle</span>
+            </a>
+        }
+    </div>
+    <a class="backup-link" href="backup">💾 Backup & restore</a>
+</div>
+
+@code {
+    record Tracker(string Title, string Subtitle, string Icon, string Link, string Color);
+
+    private readonly List<Tracker> trackers = new()
+    {
+        new("My Day", "Plan your tasks", "📅", "today", "#6366f1"),
+        new("Expense Book", "Track your spending", "💰", "expenses", "#f59e0b"),
+        new("Food Diary",   "What you ate today",  "🍎", "food",     "#10b981"),
+        new("Study Log",    "Hours and topics",    "📚", "study",    "#ec4899"),
+    };
+
+    private string Greeting
+    {
+        get
+        {
+            var hour = DateTime.Now.Hour;
+            if (hour >= 5 && hour < 12) return "Good morning ☀️";
+            if (hour >= 12 && hour < 17) return "Good afternoon 🌤️";
+            if (hour >= 17 && hour < 21) return "Good evening 🌆";
+            return "Good night 🌙";
+        }
+    }
+}
