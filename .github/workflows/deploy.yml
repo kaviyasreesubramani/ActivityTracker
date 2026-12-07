@@ -34,7 +34,11 @@ jobs:
         run: |
           REPO="${{ github.event.repository.name }}"
           sed -i -E "s|<base href=\"/\" ?/?>|<base href=\"/$REPO/\" />|" release/wwwroot/index.html
-          sed -i "s|const base = \"/\";|const base = \"/$REPO/\";|" release/wwwroot/service-worker.published.js
+          for f in release/wwwroot/service-worker.js release/wwwroot/service-worker.published.js; do
+            if [ -f "$f" ]; then
+              sed -i "s|const base = \"/\";|const base = \"/$REPO/\";|" "$f"
+            fi
+          done
 
       - name: Page refresh fix and nojekyll
         run: |
