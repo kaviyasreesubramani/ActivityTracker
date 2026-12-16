@@ -17,3 +17,5 @@
 .restore-actions { display:flex; flex-wrap:wrap; gap:.5rem; }
 .secondary { min-height:44px; padding:.65rem 1rem; border:1px solid #d1d5db; border-radius:12px; color:#374151; background:#fff; font-weight:600; }
 @media(max-width:480px){.box{padding:.85rem}.preview-row{align-items:flex-start;overflow-wrap:anywhere}.restore-actions>*{flex:1 1 100%}.secondary,.primary{min-height:44px}}
+
+@media(max-width:600px){h1{font-size:1.5rem;margin:.35rem 0 .7rem}.box{padding:.8rem;border-radius:14px}.box p{font-size:.86rem}.primary,.secondary{min-height:42px;padding:.58rem .75rem;font-size:.88rem}}

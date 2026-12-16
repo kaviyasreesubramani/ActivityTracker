@@ -53,3 +53,5 @@
 .cat-ico { flex: 0 0 1.5rem; font-size: 1.25rem; text-align: center; }
 .plan-name { font-size: .98rem; }
 .del, .edit { flex: 0 0 2rem; font-size: 1.05rem; padding: .25rem; }
+
+@media(max-width:600px){h1{font-size:1.5rem;margin:.35rem 0 .65rem}.plan{padding:.65rem .6rem;margin-bottom:.5rem}.plan-name{font-size:.9rem}.plan-meta{font-size:.75rem}.add-btn{padding:.65rem;font-size:.9rem}.tip{font-size:.82rem}}

@@ -80,3 +80,4 @@ h1 {
 }
 
 @media(max-width:420px){.datebar{gap:.35rem}.datetext{min-width:0}.datetext small{font-size:.78rem}.summary{flex-wrap:wrap;gap:.35rem .75rem}.link-btn{max-width:100%}}
+@media(max-width:600px){h1{font-size:1.5rem;margin:.35rem 0 .65rem}.datebar{padding:.35rem}.datebar button{width:38px;height:38px}.summary{font-size:.88rem}.card-log{padding:.7rem .75rem;margin-bottom:.6rem}.name{font-size:.95rem}.meta{font-size:.76rem}.opts{gap:.3rem}.opt{padding:.48rem .15rem;font-size:.75rem}.foot{gap:.35rem}.skip{font-size:.76rem;padding:.42rem .6rem}.tip{font-size:.82rem;padding:.5rem .65rem}}
