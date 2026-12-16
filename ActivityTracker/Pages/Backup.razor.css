@@ -16,3 +16,4 @@
 .restore-note { margin:1rem 0 .5rem; color:#4b5563; font-size:.9rem; }
 .restore-actions { display:flex; flex-wrap:wrap; gap:.5rem; }
 .secondary { min-height:44px; padding:.65rem 1rem; border:1px solid #d1d5db; border-radius:12px; color:#374151; background:#fff; font-weight:600; }
+@media(max-width:480px){.box{padding:.85rem}.preview-row{align-items:flex-start;overflow-wrap:anywhere}.restore-actions>*{flex:1 1 100%}.secondary,.primary{min-height:44px}}

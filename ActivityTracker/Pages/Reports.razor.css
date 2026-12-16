@@ -72,3 +72,5 @@ h3 { margin: 1rem 0 .5rem; font-size: 1.05rem; }
 .stat small { color: #6b7280; }
 
 .gone { opacity: .55; filter: grayscale(1); }
+
+@media(max-width:520px){.hero{gap:.7rem;padding:.8rem}.ring{width:68px;height:68px;font-size:1.25rem}.hero-text{min-width:0}.stat-top{flex-wrap:wrap}.chart{overflow-x:auto;overscroll-behavior-x:contain}.chart .col{flex:1 0 26px}.cal{gap:.2rem;padding:.45rem}.cell{border-radius:7px}.cell small{font-size:.58rem}}

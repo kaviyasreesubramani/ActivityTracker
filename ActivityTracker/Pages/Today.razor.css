@@ -78,3 +78,5 @@ h1 {
     text-decoration: none;
     font-weight: 600;
 }
+
+@media(max-width:420px){.datebar{gap:.35rem}.datetext{min-width:0}.datetext small{font-size:.78rem}.summary{flex-wrap:wrap;gap:.35rem .75rem}.link-btn{max-width:100%}}
