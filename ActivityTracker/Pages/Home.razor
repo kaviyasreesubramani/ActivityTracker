@@ -36,19 +36,15 @@
             <a href="today" class="summary-stat"><span>My Day</span><b>@loggedPlans / @scheduledToday.Count</b><small>plans logged</small></a>
             <a href="expenses" class="summary-stat"><span>Expense Book</span><b>@Money(spentToday)</b><small>spent today</small></a>
             <a href="food" class="summary-stat"><span>Food Diary</span><b>@foodToday.Count entries</b><small>score @FoodService.Score(foodToday)</small></a>
-            <a href="study" class="summary-stat"><span>Study Log</span><b>@Duration(studyMinutesToday)</b><small>studied today</small></a>
-        </div>
-        <div class="quick-actions">
-            <a href="today">＋ Log a task</a><a href="expenses">＋ Add expense</a>
-            <a href="food">＋ Log food</a><a href="study">＋ Start studying</a>
+            <a href="study" class="summary-stat"><span>Study Hub</span><b>@Duration(studyMinutesToday)</b><small>studied today</small></a>
         </div>
     </section>
 
     <nav class="mobile-tracker-shortcuts" aria-label="Open a tracker">
         <a href="today"><span>📅</span><small>My Day</small></a>
-        <a href="expenses"><span>💰</span><small>Expense</small></a>
-        <a href="food"><span>🍎</span><small>Food</small></a>
-        <a href="study"><span>📚</span><small>Study</small></a>
+        <a href="expenses"><span>💰</span><small>Expense Book</small></a>
+        <a href="food"><span>🍎</span><small>Food Diary</small></a>
+        <a href="study"><span>📚</span><small>Study Hub</small></a>
     </nav>
 
     <section class="reminder-card">
