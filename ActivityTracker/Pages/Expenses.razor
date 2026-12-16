@@ -1,0 +1,92 @@
+@page "/expenses"
+@inject ExpenseService Store
+@inject TrackerRepository Repository
+
+<PageTitle>Expense Book</PageTitle>
+<a class="back" href="">← Home</a><h1>Expense Book</h1>
+<nav class="module-nav"><button class="module-nav-item @(mode==0?"on":"")" @onclick="ShowLog"><span class="nav-icon">💳</span>Add / Log</button><button class="module-nav-item @(mode==1?"on":"")" @onclick="ShowManage"><span class="nav-icon">⚙️</span>Manage</button><button class="module-nav-item @(mode==2?"on":"")" @onclick="ShowReports"><span class="nav-icon">📊</span>Reports</button></nav>
+@if (!string.IsNullOrWhiteSpace(message)){<p class="notice">@message</p>}
+@if(mode==0)
+{
+    <section class="panel"><h2>Record transaction</h2>
+        <label>Type</label><select @bind="type" @bind:after="OnTypeChanged"><option value="Expense">Expense</option><option value="Income">Income</option><option value="Transfer">Transfer</option></select>
+        <label>Amount (₹)</label><input type="number" min="0.01" step="0.01" @bind="amount" />
+        @if(type!=MoneyEntryType.Transfer){<label>Category</label><select @bind="categoryId">@foreach(var c in categories.Where(c=>!c.Archived&&c.Type==type)){<option value="@c.Id">@c.Icon @c.Name</option>}</select>}
+        <label>@(type==MoneyEntryType.Transfer?"From account":"Account")</label><select @bind="accountId">@foreach(var a in accounts.Where(a=>!a.Archived)){<option value="@a.Id">@a.Name</option>}</select>
+        @if(type==MoneyEntryType.Transfer){<label>To account</label><select @bind="toAccountId">@foreach(var a in accounts.Where(a=>!a.Archived&&a.Id!=accountId)){<option value="@a.Id">@a.Name</option>}</select>}
+        <label>Date</label><input type="date" @bind="date" /><label>Note</label><input @bind="note" maxlength="160" />
+        <button class="primary" @onclick="SaveEntry">Save transaction</button>
+    </section>
+    <h2>Recent transactions</h2>
+    @foreach(var x in entries.OrderByDescending(x=>x.Date).Take(15)){<div class="row"><span>@x.Date.ToString("d MMM") · @x.CategoryName<small>@AccountName(x.AccountId)@(x.ToAccountId is Guid id?" → "+AccountName(id):"") @x.Note</small></span><b>@(x.Type==MoneyEntryType.Expense?"−":x.Type==MoneyEntryType.Income?"+":"↔")@Money(x.Amount)</b><button @onclick="()=>UseAgain(x)">Use again</button></div>}
+}
+else if(mode==1)
+{
+    <div class="manage-tabs"><button class="@(manageView==0?"selected":"")" @onclick="ShowAccounts">Accounts</button><button class="@(manageView==1?"selected":"")" @onclick="ShowCategories">Categories</button></div>
+    @if(manageView==0)
+    {
+        <section class="panel manage-panel"><div><h2>Your accounts</h2><p>Balances include income, expenses and transfers.</p></div>
+            <div class="create-card"><h3>Add an account</h3><label>Account name</label><input placeholder="e.g. Bank or Cash" @bind="newAccountName"/><label>Opening balance (₹)</label><input type="number" @bind="openingBalance"/><button class="primary" @onclick="AddAccount">Add account</button></div>
+            @if(renameAccount is not null){<div class="edit-card"><h3>Edit account</h3><label>Account name</label><input @bind="renameAccountName"/><div class="actions"><button @onclick="CancelEdit">Cancel</button><button class="primary" @onclick="SaveAccountName">Save changes</button></div></div>}
+            <h3 class="list-heading">Accounts (@accounts.Count(a=>!a.Archived))</h3>
+            @foreach(var a in accounts){<div class="manage-row"><span class="manage-icon">@(a.Name.Length>0?a.Name[..1].ToUpper():"A")</span><div class="manage-info"><b>@a.Name @if(a.Archived){<em>Archived</em>}</b><small>Opening @Money(a.OpeningBalance) · Balance @Money(ExpenseService.Balance(a,entries))</small></div><div class="manage-actions"><button @onclick="()=>BeginRenameAccount(a)">Edit</button><button class="@(a.Archived?"restore":"archive")" @onclick="()=>ToggleAccount(a)">@(a.Archived?"Restore":"Archive")</button></div></div>}
+        </section>
+    }
+    else
+    {
+        <section class="panel manage-panel"><div><h2>Expense and income categories</h2><p>Add categories, change their appearance, or archive ones you no longer use. Archived categories remain visible in reports.</p></div>
+            <div class="create-card"><h3>Add a category</h3><div class="type-choice"><button class="@(newCategoryType==MoneyEntryType.Expense?"selected":"")" @onclick="ChooseExpenseCategory">Expense</button><button class="@(newCategoryType==MoneyEntryType.Income?"selected":"")" @onclick="ChooseIncomeCategory">Income</button></div><label>Category name</label><input placeholder="e.g. Transport" @bind="newCategoryName"/><details><summary>Set icon and colour (optional)</summary><div class="appearance"><label>Icon</label><input class="category-icon" maxlength="4" @bind="newCategoryIcon"/><label>Colour</label><input type="color" class="category-color" @bind="newCategoryColor"/></div></details><button class="primary" @onclick="AddCategory">Add category</button></div>
+            @if(renameCategory is not null){<div class="edit-card"><h3>Edit category</h3><label>Name</label><input @bind="renameCategoryName"/><label>Icon</label><input class="category-icon" @bind="editCategoryIcon" maxlength="4"/><label>Colour</label><input type="color" class="category-color" @bind="editCategoryColor"/><div class="actions"><button @onclick="CancelEdit">Cancel</button><button class="primary" @onclick="SaveCategoryName">Save changes</button></div></div>}
+            <h3 class="list-heading">Expense categories</h3>
+            @foreach(var c in categories.Where(c=>c.Type==MoneyEntryType.Expense)){@CategoryCard(c)}
+            <h3 class="list-heading">Income categories</h3>
+            @foreach(var c in categories.Where(c=>c.Type==MoneyEntryType.Income)){@CategoryCard(c)}
+        </section>
+    }
+}
+else
+{
+    <div class="seg">@foreach(var v in views){<button class="@(view==v?"on":"")" @onclick="()=>SetView(v)">@v</button>}</div>
+    <PeriodNavigator Label="@periodLabel" NextDisabled="@(periodEnd>=today)" OnShift="Shift" />
+    <div class="stats"><div class="panel"><small>Expenses</small><b>@Money(periodRows.Where(x=>x.Type==MoneyEntryType.Expense).Sum(x=>x.Amount))</b></div><div class="panel"><small>Income</small><b>@Money(periodRows.Where(x=>x.Type==MoneyEntryType.Income).Sum(x=>x.Amount))</b></div><div class="panel"><small>Net savings</small><b>@Money(periodRows.Where(x=>x.Type==MoneyEntryType.Income).Sum(x=>x.Amount)-periodRows.Where(x=>x.Type==MoneyEntryType.Expense).Sum(x=>x.Amount))</b></div></div>
+    <section class="panel"><h2>Expenses by category</h2>@foreach(var g in periodRows.Where(x=>x.Type==MoneyEntryType.Expense).GroupBy(x=>x.CategoryName).OrderByDescending(x=>x.Sum(y=>y.Amount))){<button class="breakdown" @onclick="()=>FilterCategory(g.Key)">@CategoryLabel(g.Key) <b>@Money(g.Sum(x=>x.Amount))</b></button>}</section>
+    <section class="panel"><h2>Income by category</h2>@foreach(var g in periodRows.Where(x=>x.Type==MoneyEntryType.Income).GroupBy(x=>x.CategoryName).OrderByDescending(x=>x.Sum(y=>y.Amount))){<button class="breakdown" @onclick="()=>FilterCategory(g.Key)">@CategoryLabel(g.Key) <b>@Money(g.Sum(x=>x.Amount))</b></button>}</section>
+    <section class="panel"><h2>Account breakdown</h2>@foreach(var g in periodRows.Where(x=>x.Type!=MoneyEntryType.Transfer).GroupBy(x=>x.AccountId)){<button class="breakdown" @onclick="()=>FilterAccount(g.Key)">@AccountName(g.Key) · in @Money(g.Where(x=>x.Type==MoneyEntryType.Income).Sum(x=>x.Amount)) · out @Money(g.Where(x=>x.Type==MoneyEntryType.Expense).Sum(x=>x.Amount))</button>}</section>
+    <section class="panel"><h2>Period insights</h2><p>Daily average spending: <b>@Money(periodRows.Where(x=>x.Type==MoneyEntryType.Expense).Sum(x=>x.Amount)/Math.Max(1,periodEnd.DayNumber-periodStart.DayNumber+1))</b></p>@if(HighestSpend is MoneyEntry high){<p>Highest spending day: <b>@high.Date.ToString("d MMM") · @Money(high.Amount)</b></p>}<p>Compared with previous period: <b>@Comparison</b></p></section>
+    <section class="panel"><h2>Transactions @if(reportCategory is not null || reportAccount is not null){<button @onclick="ClearFilter">Clear filter</button>}</h2>@foreach(var x in reportRows.OrderByDescending(x=>x.Date)){<div class="row"><span>@x.Date.ToString("d MMM") · @CategoryLabel(x.CategoryName)<small>@AccountName(x.AccountId)@(x.ToAccountId is Guid id?" → "+AccountName(id):"") @x.Note</small></span><b>@Money(x.Amount)</b></div>}</section>
+}
+
+@code {
+    private readonly string[] views={"Day","Week","Month","Year"}; private readonly DateOnly today=DateOnly.FromDateTime(DateTime.Today);
+    private List<MoneyAccount> accounts=new(); private List<MoneyCategory> categories=new(); private List<MoneyEntry> entries=new();
+    private int mode; private MoneyEntryType type=MoneyEntryType.Expense,newCategoryType=MoneyEntryType.Expense;
+    private decimal amount,openingBalance; private Guid accountId,categoryId,toAccountId; private DateOnly date=DateOnly.FromDateTime(DateTime.Today),anchor=DateOnly.FromDateTime(DateTime.Today),periodStart,periodEnd;
+    private string profileName="Kaviyasree"; private string note="",newAccountName="",newCategoryName="",newCategoryIcon="•",newCategoryColor="#6366f1",editCategoryIcon="•",editCategoryColor="#6366f1",message="",view="Month",renameAccountName="",renameCategoryName="";private string? reportCategory;private Guid? reportAccount;private int manageView;
+    private MoneyAccount? renameAccount; private MoneyCategory? renameCategory;
+    protected override async Task OnInitializedAsync(){var profile=await Repository.ReadAsync<UserProfileSettings>("user_profile");if(!string.IsNullOrWhiteSpace(profile?.Name))profileName=profile.Name.Trim();await Store.EnsureDefaultsAsync();await Reload();Recalc();}
+    private async Task Reload(){accounts=await Store.AccountsAsync();categories=await Store.CategoriesAsync();entries=await Store.EntriesAsync();if(accounts.Any(a=>!a.Archived)&&!accounts.Any(a=>a.Id==accountId&&!a.Archived))accountId=accounts.First(a=>!a.Archived).Id;if(categories.Any(c=>!c.Archived&&c.Type==type)&&!categories.Any(c=>c.Id==categoryId&&!c.Archived))categoryId=categories.First(c=>!c.Archived&&c.Type==type).Id;if(accounts.Any(a=>!a.Archived&&a.Id!=accountId)&&!accounts.Any(a=>a.Id==toAccountId&&!a.Archived))toAccountId=accounts.First(a=>!a.Archived&&a.Id!=accountId).Id;}
+    private async Task SaveEntry(){message="";if(amount<=0){message="Enter an amount greater than zero.";return;}if(type==MoneyEntryType.Transfer&&(accountId==toAccountId||toAccountId==Guid.Empty)){message="Choose two different accounts.";return;}var c=categories.FirstOrDefault(c=>c.Id==categoryId&&!c.Archived);if(type!=MoneyEntryType.Transfer&&c is null){message="Select an active category.";return;}await Store.SaveEntryAsync(new(){Type=type,Amount=amount,CategoryId=c?.Id,CategoryName=c?.Name??"Transfer",AccountId=accountId,ToAccountId=type==MoneyEntryType.Transfer?toAccountId:null,Date=date,Note=note.Trim()});amount=0;note="";await Reload();message=$"Logged successfully, {profileName}!";}
+    private void UseAgain(MoneyEntry entry){type=entry.Type;amount=entry.Amount;date=today;note=entry.Note;var activeAccounts=accounts.Where(a=>!a.Archived).ToList();if(activeAccounts.Any())accountId=activeAccounts.FirstOrDefault(a=>a.Id==entry.AccountId)?.Id??activeAccounts[0].Id;if(entry.Type==MoneyEntryType.Transfer){var destination=entry.ToAccountId;toAccountId=activeAccounts.FirstOrDefault(a=>a.Id==destination&&a.Id!=accountId)?.Id??activeAccounts.FirstOrDefault(a=>a.Id!=accountId)?.Id??Guid.Empty;}else{var activeCategory=categories.FirstOrDefault(c=>c.Id==entry.CategoryId&&!c.Archived&&c.Type==entry.Type)??categories.FirstOrDefault(c=>!c.Archived&&c.Type==entry.Type);if(activeCategory is not null)categoryId=activeCategory.Id;}message="Loaded the previous entry. Review it, then save.";}
+    private async Task AddAccount(){if(string.IsNullOrWhiteSpace(newAccountName))return;await Store.SaveAccountAsync(new(){Name=newAccountName.Trim(),OpeningBalance=openingBalance});newAccountName="";openingBalance=0;await Reload();}
+    private async Task AddCategory(){if(string.IsNullOrWhiteSpace(newCategoryName)){message="Enter a category name.";return;}await Store.SaveCategoryAsync(new(){Name=newCategoryName.Trim(),Type=newCategoryType,Icon=newCategoryIcon.Trim(),Color=newCategoryColor});newCategoryName="";newCategoryIcon="•";newCategoryColor="#6366f1";await Reload();message="Category added.";}
+    private void OnTypeChanged(){var c=categories.FirstOrDefault(c=>!c.Archived&&c.Type==type);if(c is not null)categoryId=c.Id;}
+    private void BeginRenameAccount(MoneyAccount a){renameAccount=a;renameAccountName=a.Name;renameCategory=null;}
+    private async Task SaveAccountName(){if(renameAccount is null||string.IsNullOrWhiteSpace(renameAccountName))return;renameAccount.Name=renameAccountName.Trim();await Store.SaveAccountAsync(renameAccount);renameAccount=null;await Reload();}
+    private void BeginRenameCategory(MoneyCategory c){renameCategory=c;renameCategoryName=c.Name;editCategoryIcon=c.Icon;editCategoryColor=c.Color;renameAccount=null;}
+    private async Task SaveCategoryName(){if(renameCategory is null||string.IsNullOrWhiteSpace(renameCategoryName)){message="Enter a category name.";return;}renameCategory.Name=renameCategoryName.Trim();renameCategory.Icon=editCategoryIcon.Trim();renameCategory.Color=editCategoryColor;await Store.SaveCategoryAsync(renameCategory);renameCategory=null;await Reload();message="Category updated.";}
+    private async Task ToggleAccount(MoneyAccount a){a.Archived=!a.Archived;await Store.SaveAccountAsync(a);await Reload();}
+    private async Task ToggleCategory(MoneyCategory c){c.Archived=!c.Archived;await Store.SaveCategoryAsync(c);await Reload();}
+    private void ShowLog()=>mode=0;private void ShowManage(){mode=1;manageView=0;message="";}private void ShowReports()=>mode=2;private void ShowAccounts()=>manageView=0;private void ShowCategories()=>manageView=1;private void ChooseExpenseCategory()=>newCategoryType=MoneyEntryType.Expense;private void ChooseIncomeCategory()=>newCategoryType=MoneyEntryType.Income;private void CancelEdit(){renameAccount=null;renameCategory=null;} 
+    private RenderFragment CategoryCard(MoneyCategory c)=>(builder=>{var seq=0;builder.OpenElement(seq++,"div");builder.AddAttribute(seq++,"class","manage-row");builder.OpenElement(seq++,"span");builder.AddAttribute(seq++,"class","manage-icon");builder.AddAttribute(seq++,"style",$"background:{c.Color}");builder.AddContent(seq++,c.Icon);builder.CloseElement();builder.OpenElement(seq++,"div");builder.AddAttribute(seq++,"class","manage-info");builder.OpenElement(seq++,"b");builder.AddContent(seq++,c.Name);if(c.Archived)builder.AddContent(seq++," Archived");builder.CloseElement();builder.AddContent(seq++,c.Type.ToString());builder.CloseElement();builder.OpenElement(seq++,"div");builder.AddAttribute(seq++,"class","manage-actions");builder.OpenElement(seq++,"button");builder.AddAttribute(seq++,"onclick",EventCallback.Factory.Create(this,()=>BeginRenameCategory(c)));builder.AddContent(seq++,"Edit");builder.CloseElement();builder.OpenElement(seq++,"button");builder.AddAttribute(seq++,"class",c.Archived?"restore":"archive");builder.AddAttribute(seq++,"onclick",EventCallback.Factory.Create(this,()=>ToggleCategory(c)));builder.AddContent(seq++,c.Archived?"Restore":"Archive");builder.CloseElement();builder.CloseElement();builder.CloseElement();});
+    private void SetView(string v){view=v;Recalc();}private void Shift(int d){anchor=view switch{"Day"=>anchor.AddDays(d),"Week"=>anchor.AddDays(7*d),"Month"=>anchor.AddMonths(d),_=>anchor.AddYears(d)};if(anchor>today)anchor=today;Recalc();}
+    private void Recalc(){(periodStart,periodEnd)=StudyService.Period(anchor,view);if(periodEnd>today)periodEnd=today;}
+    private IEnumerable<MoneyEntry> periodRows=>entries.Where(x=>x.Date>=periodStart&&x.Date<=periodEnd);
+    private IEnumerable<MoneyEntry> reportRows=>periodRows.Where(x=>(reportCategory is null||x.CategoryName==reportCategory)&&(reportAccount is null||x.AccountId==reportAccount||x.ToAccountId==reportAccount));
+    private MoneyEntry? HighestSpend=>periodRows.Where(x=>x.Type==MoneyEntryType.Expense).GroupBy(x=>x.Date).Select(g=>new MoneyEntry{Date=g.Key,Amount=g.Sum(x=>x.Amount)}).OrderByDescending(x=>x.Amount).FirstOrDefault();
+    private string Comparison{get{var days=periodEnd.DayNumber-periodStart.DayNumber+1;var prevFrom=periodStart.AddDays(-days);var prevTo=periodEnd.AddDays(-days);var prev=entries.Where(x=>x.Type==MoneyEntryType.Expense&&x.Date>=prevFrom&&x.Date<=prevTo).Sum(x=>x.Amount);var current=periodRows.Where(x=>x.Type==MoneyEntryType.Expense).Sum(x=>x.Amount);return prev==0?(current==0?"No change":"No previous period data"): $"{(double)(current-prev)/ (double)prev:P0} vs previous period";}}
+    private void FilterCategory(string category){reportCategory=category;reportAccount=null;}private void FilterAccount(Guid id){reportAccount=id;reportCategory=null;}private void ClearFilter(){reportAccount=null;reportCategory=null;}
+    private string CategoryLabel(string name)=>categories.Any(c=>c.Name==name&&c.Archived)?$"{name} (archived)":name;
+    private string periodLabel=>view switch{"Day"=>anchor.ToString("ddd, d MMM yyyy"),"Week"=>$"{periodStart:d MMM} – {periodEnd:d MMM yyyy}","Month"=>periodStart.ToString("MMMM yyyy"),_=>periodStart.Year.ToString()};
+    private string AccountName(Guid id){var a=accounts.FirstOrDefault(a=>a.Id==id);return a is null?"Archived account":a.Archived?$"{a.Name} (archived)":a.Name;}
+    private static string Money(decimal value)=>value.ToString("C",System.Globalization.CultureInfo.GetCultureInfo("en-IN"));
+}

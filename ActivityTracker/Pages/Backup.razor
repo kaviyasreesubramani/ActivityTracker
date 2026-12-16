@@ -9,15 +9,32 @@
 
 <div class="box">
     <h3>⬇️ Download backup</h3>
-    <p>Saves all your plans and logs into one file. Keep a copy in Google Drive or send it to yourself on WhatsApp.</p>
+    <p>Saves everything (all your trackers) into one file. Keep a copy in Google Drive or send it to yourself on WhatsApp.</p>
     <p class="muted">Last backup: @(lastBackup ?? "never")</p>
+    <p class="muted">Data stored: about @sizeKb KB (the browser limit is roughly 5,000 KB)</p>
     <button class="primary" @onclick="Export">Download backup</button>
 </div>
 
 <div class="box">
     <h3>⬆️ Restore backup</h3>
-    <p>Loads a backup file. <b>This replaces everything currently in the app.</b></p>
-    <InputFile OnChange="Import" accept=".json" />
+    <p>Choose a backup to check its version and record counts before restoring.</p>
+    <InputFile OnChange="ReadImport" accept=".json" />
+    @if (preview is not null)
+    {
+        <div class="preview">
+            <h4>Backup preview</h4>
+            <p>Version @preview.Version · @preview.TotalRecords records · exported @preview.ExportedOn.ToString("d MMM yyyy")</p>
+            @foreach (var item in preview.RecordCounts.OrderBy(x => x.Key))
+            {
+                <div class="preview-row"><span>@KeyLabel(item.Key)</span><b>@item.Value</b></div>
+            }
+            <p class="restore-note">Restoring replaces current tracker data. A safety backup will download first.</p>
+            <div class="restore-actions">
+                <button class="primary" @onclick="RestoreSelected" disabled="@busy">@(busy ? "Restoring…" : "Download safety backup & restore")</button>
+                <button class="secondary" @onclick="CancelRestore" disabled="@busy">Cancel</button>
+            </div>
+        </div>
+    }
 </div>
 
 @if (message is not null)
@@ -29,9 +46,16 @@
     private string? lastBackup;
     private string? message;
     private bool isError;
+    private bool busy;
+    private int sizeKb;
+    private string? pendingJson;
+    private BackupPreview? preview;
 
-    protected override async Task OnInitializedAsync() =>
+    protected override async Task OnInitializedAsync()
+    {
         lastBackup = await BackupStore.GetLastBackupAsync();
+        sizeKb = await BackupStore.GetSizeKbAsync();
+    }
 
     private async Task Export()
     {
@@ -40,25 +64,58 @@
         Say("Backup downloaded. Check your Downloads folder.", false);
     }
 
-    private async Task Import(InputFileChangeEventArgs e)
+    private async Task ReadImport(InputFileChangeEventArgs e)
     {
         try
         {
             using var reader = new StreamReader(e.File.OpenReadStream(5_000_000));
-            var json = await reader.ReadToEndAsync();
-
-            var ok = await JS.InvokeAsync<bool>("confirm",
-                "This will replace all current data with the backup. Continue?");
-            if (!ok) return;
-
-            var (plans, logs) = await BackupStore.ImportAsync(json);
-            Say($"Restored {plans} plan(s) and {logs} log(s).", false);
+            pendingJson = await reader.ReadToEndAsync();
+            preview = BackupStore.PreviewImport(pendingJson);
+            Say("Backup structure is valid. Review the preview before restoring.", false);
         }
         catch (Exception ex)
         {
-            Say("Could not read that file: " + ex.Message, true);
+            pendingJson = null;
+            preview = null;
+            Say("Could not validate that backup: " + ex.Message, true);
         }
     }
+
+    private async Task RestoreSelected()
+    {
+        if (pendingJson is null || preview is null || busy) return;
+        var ok = await JS.InvokeAsync<bool>("confirm",
+            "This will download a safety backup, then replace current tracker data. Continue?");
+        if (!ok) return;
+
+        busy = true;
+        try
+        {
+            await BackupStore.ExportAsync();
+            var summary = await BackupStore.ImportAsync(pendingJson);
+            sizeKb = await BackupStore.GetSizeKbAsync();
+            Say(summary, false);
+            pendingJson = null;
+            preview = null;
+            lastBackup = await BackupStore.GetLastBackupAsync();
+        }
+        catch (Exception ex)
+        {
+            Say("Restore did not finish: " + ex.Message, true);
+        }
+        finally { busy = false; }
+    }
+
+    private void CancelRestore() { pendingJson = null; preview = null; message = null; }
+
+    private static string KeyLabel(string key) => key switch
+    {
+        "plans" => "My Day plans", "logs" => "My Day logs",
+        "exp_accounts" => "Expense accounts", "exp_categories" => "Expense categories", "exp_transactions" => "Income, expenses & transfers",
+        "food_categories" => "Food categories", "food_logs" => "Food entries",
+        "study_plans" => "Study plans", "study_sessions" => "Study sessions", "study_timer" => "Timer state",
+        _ => key
+    };
 
     private void Say(string text, bool error)
     {

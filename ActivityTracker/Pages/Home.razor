@@ -1,4 +1,12 @@
-﻿@page "/"
+@page "/"
+@implements IAsyncDisposable
+@inject PlanService PlanStore
+@inject LogService LogStore
+@inject ExpenseService ExpenseStore
+@inject FoodService FoodStore
+@inject StudyService StudyStore
+@inject TrackerRepository Repository
+@inject IJSRuntime JS
 
 <PageTitle>Daily Tracker</PageTitle>
 
@@ -7,6 +15,45 @@
         <p class="date">@DateTime.Now.ToString("dddd, d MMMM yyyy")</p>
         <h1>@Greeting</h1>
     </header>
+
+    <details class="profile-card">
+        <summary>👤 Your profile <span>@profile.Name</span></summary>
+        <div class="profile-editor">
+            <label for="profile-name">What should I call you?</label>
+            <input id="profile-name" maxlength="40" @bind="profileName" placeholder="Your name" />
+            <button @onclick="SaveProfile">Save name</button>
+        </div>
+        @if (!string.IsNullOrWhiteSpace(profileMessage)) { <small class="profile-message">@profileMessage</small> }
+    </details>
+
+    <section class="day-summary">
+        <div class="summary-heading">
+            <div><p class="eyebrow">DAILY SUMMARY</p><h2>Today at a glance</h2></div>
+            <a href="today">Open My Day →</a>
+        </div>
+        <p class="summary-sentence">@SummarySentence</p>
+        <div class="summary-grid">
+            <a href="today" class="summary-stat"><span>My Day</span><b>@loggedPlans / @scheduledToday.Count</b><small>plans logged</small></a>
+            <a href="expenses" class="summary-stat"><span>Expense Book</span><b>@Money(spentToday)</b><small>spent today</small></a>
+            <a href="food" class="summary-stat"><span>Food Diary</span><b>@foodToday.Count entries</b><small>score @FoodService.Score(foodToday)</small></a>
+            <a href="study" class="summary-stat"><span>Study Log</span><b>@Duration(studyMinutesToday)</b><small>studied today</small></a>
+        </div>
+        <div class="quick-actions">
+            <a href="today">＋ Log a task</a><a href="expenses">＋ Add expense</a>
+            <a href="food">＋ Log food</a><a href="study">＋ Start studying</a>
+        </div>
+    </section>
+
+    <section class="reminder-card">
+        <div><h2>Daily reminder</h2><p>Choose a time to nudge yourself to update your trackers.</p></div>
+        <div class="reminder-controls">
+            <label><input type="checkbox" @bind="reminder.Enabled" /> Turn on</label>
+            <input type="time" aria-label="Reminder time" @bind="reminderTime" />
+            <button @onclick="SaveReminder">Save reminder</button>
+        </div>
+        @if (!string.IsNullOrWhiteSpace(reminderMessage)) { <small class="reminder-message">@reminderMessage</small> }
+        <small class="reminder-note">Alerts work while the app is open. The browser or phone may suppress them when the app is closed or the screen is locked.</small>
+    </section>
 
     <div class="tiles">
         @foreach (var t in trackers)
@@ -23,24 +70,139 @@
 
 @code {
     record Tracker(string Title, string Subtitle, string Icon, string Link, string Color);
-
     private readonly List<Tracker> trackers = new()
     {
         new("My Day", "Plan your tasks", "📅", "today", "#6366f1"),
         new("Expense Book", "Track your spending", "💰", "expenses", "#f59e0b"),
-        new("Food Diary",   "What you ate today",  "🍎", "food",     "#10b981"),
-        new("Study Log",    "Hours and topics",    "📚", "study",    "#ec4899"),
+        new("Food Diary", "What you ate today", "🍎", "food", "#10b981"),
+        new("Study Log", "Hours and topics", "📚", "study", "#ec4899")
     };
+
+    private readonly DateOnly today = DateOnly.FromDateTime(DateTime.Today);
+    private List<Plan> scheduledToday = new();
+    private List<FoodEntry> foodToday = new();
+    private int loggedPlans;
+    private decimal spentToday;
+    private int studyMinutesToday;
+    private DailyReminderSettings reminder = new();
+    private UserProfileSettings profile = new();
+    private string profileName = "Kaviyasree";
+    private string profileMessage = "";
+    private TimeOnly? reminderTime = new(20, 0);
+    private string reminderMessage = "";
+    private PeriodicTimer? reminderTimer;
+    private CancellationTokenSource? reminderCancellation;
+
+    private string SummarySentence => $"Today: {loggedPlans} of {scheduledToday.Count} tasks logged · {Money(spentToday)} spent · {foodToday.Count} food entries · {Duration(studyMinutesToday)} studied";
+
+    protected override async Task OnInitializedAsync()
+    {
+        await ExpenseStore.EnsureDefaultsAsync();
+        await FoodStore.EnsureDefaultsAsync();
+
+        var plans = await PlanStore.GetAllPlansAsync();
+        scheduledToday = plans.Where(p => PlanSchedule.IsScheduledOn(p, today)).ToList();
+        var logs = await LogStore.GetForDateAsync(today);
+        loggedPlans = scheduledToday.Count(p => logs.Any(l => l.PlanId == p.Id));
+
+        var money = await ExpenseStore.EntriesAsync();
+        spentToday = money.Where(x => x.Date == today && x.Type == MoneyEntryType.Expense).Sum(x => x.Amount);
+        foodToday = (await FoodStore.EntriesAsync()).Where(x => x.Date == today).ToList();
+        var studyToday = (await StudyStore.SessionsAsync()).Where(x => DateOnly.FromDateTime(x.StartedAt) == today).ToList();
+        studyMinutesToday = studyToday.Sum(x => x.DurationMinutes);
+        var activeTimer = await StudyStore.TimerAsync();
+        if (activeTimer is { Running: true, StartedAt: DateTime started } && DateOnly.FromDateTime(started) == today)
+            studyMinutesToday += Math.Max(0, (int)((DateTime.Now - started).TotalMinutes));
+
+        reminder = await Repository.ReadAsync<DailyReminderSettings>("daily_reminder") ?? new();
+        profile = await Repository.ReadAsync<UserProfileSettings>("user_profile") ?? new();
+        profile.Name = string.IsNullOrWhiteSpace(profile.Name) ? "Kaviyasree" : profile.Name.Trim();
+        profileName = profile.Name;
+        reminderTime = TimeOnly.TryParse(reminder.Time, out var savedTime) ? savedTime : new TimeOnly(20, 0);
+        if (reminder.Enabled) StartReminderChecks();
+    }
+
+    private async Task SaveProfile()
+    {
+        var name = profileName.Trim();
+        if (string.IsNullOrWhiteSpace(name))
+        {
+            profileMessage = "Enter a name first.";
+            return;
+        }
+        profile.Name = name;
+        profileName = name;
+        await Repository.WriteAsync("user_profile", profile);
+        profileMessage = $"Got it, {name}! I'll use your name in greetings and log confirmations.";
+    }
+
+    private async Task SaveReminder()
+    {
+        reminder.Time = reminderTime?.ToString("HH:mm") ?? "20:00";
+        await Repository.WriteAsync("daily_reminder", reminder);
+        reminderMessage = reminder.Enabled ? "Reminder saved." : "Reminder turned off.";
+        if (reminder.Enabled)
+        {
+            var permission = await JS.InvokeAsync<string>("activityReminder.requestPermission");
+            if (permission != "granted")
+                reminderMessage = permission == "unsupported" ? "This browser doesn't support notifications." : "Saved. Allow notifications in your browser to see alerts.";
+            StartReminderChecks();
+        }
+        else StopReminderChecks();
+    }
+
+    private void StartReminderChecks()
+    {
+        StopReminderChecks();
+        reminderCancellation = new();
+        reminderTimer = new PeriodicTimer(TimeSpan.FromSeconds(30));
+        _ = CheckReminderAsync(reminderCancellation.Token);
+    }
+
+    private async Task CheckReminderAsync(CancellationToken token)
+    {
+        try
+        {
+            while (await reminderTimer!.WaitForNextTickAsync(token))
+            {
+                var dateKey = DateTime.Today.ToString("yyyy-MM-dd");
+                if (!reminder.Enabled || reminder.Time != DateTime.Now.ToString("HH:mm") || reminder.LastSentDate == dateKey)
+                    continue;
+                reminder.LastSentDate = dateKey;
+                await Repository.WriteAsync("daily_reminder", reminder);
+                await JS.InvokeVoidAsync("activityReminder.notify", "ActivityTracker", "Take a moment to log today's activities.");
+            }
+        }
+        catch (OperationCanceledException) { }
+    }
+
+    private void StopReminderChecks()
+    {
+        reminderCancellation?.Cancel();
+        reminderCancellation?.Dispose();
+        reminderCancellation = null;
+        reminderTimer?.Dispose();
+        reminderTimer = null;
+    }
+
+    private static string Money(decimal value) => value.ToString("C", System.Globalization.CultureInfo.GetCultureInfo("en-IN"));
+    private static string Duration(int minutes) => $"{minutes / 60}h {minutes % 60}m";
+
+    public ValueTask DisposeAsync()
+    {
+        StopReminderChecks();
+        return ValueTask.CompletedTask;
+    }
 
     private string Greeting
     {
         get
         {
             var hour = DateTime.Now.Hour;
-            if (hour >= 5 && hour < 12) return "Good morning ☀️";
-            if (hour >= 12 && hour < 17) return "Good afternoon 🌤️";
-            if (hour >= 17 && hour < 21) return "Good evening 🌆";
-            return "Good night 🌙";
+            if (hour >= 5 && hour < 12) return $"Good morning, {profile.Name} ☀️";
+            if (hour >= 12 && hour < 17) return $"Good afternoon, {profile.Name} 🌤️";
+            if (hour >= 17 && hour < 21) return $"Good evening, {profile.Name} 🌆";
+            return $"Good night, {profile.Name} 🌙";
         }
     }
 }

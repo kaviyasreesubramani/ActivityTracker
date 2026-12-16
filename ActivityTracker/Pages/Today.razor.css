@@ -17,9 +17,9 @@ h1 {
     align-items: center;
     justify-content: space-between;
     background: #fff;
-    border-radius: 14px;
+    border-radius: 18px;
     padding: .5rem;
-    box-shadow: 0 2px 8px rgba(0, 0, 0, .07);
+    box-shadow: 0 3px 12px rgba(24,34,48,.07);
     margin-bottom: .75rem;
 }
 

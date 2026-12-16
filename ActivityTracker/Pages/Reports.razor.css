@@ -5,20 +5,9 @@
 }
 .seg button.on { background: #6366f1; border-color: #6366f1; color: #fff; }
 
-.nav {
-    display: flex; align-items: center; justify-content: space-between;
-    background: #fff; border-radius: 14px; padding: .5rem;
-    box-shadow: 0 2px 8px rgba(0,0,0,.07); margin-bottom: .9rem;
-}
-.nav button {
-    width: 42px; height: 42px; border: none; background: #eef0ff;
-    color: #6366f1; border-radius: 10px; font-size: 1.4rem;
-}
-.nav button:disabled { opacity: .35; }
-
 .hero {
     display: flex; align-items: center; gap: 1rem; background: #fff;
-    border-radius: 16px; padding: 1rem; box-shadow: 0 2px 8px rgba(0,0,0,.07); margin-bottom: .9rem;
+    border-radius: 18px; padding: 1rem; box-shadow: 0 3px 12px rgba(24,34,48,.07); margin-bottom: .9rem;
 }
 .ring {
     width: 84px; height: 84px; border-radius: 50%; display: grid; place-items: center;
@@ -64,8 +53,8 @@ h3 { margin: 1rem 0 .5rem; font-size: 1.05rem; }
 .insight { background: #eef0ff; border-radius: 12px; padding: .7rem .9rem; font-size: .9rem; }
 
 .stat {
-    display: flex; gap: .6rem; background: #fff; border-radius: 14px;
-    padding: .8rem .9rem; margin-bottom: .6rem; box-shadow: 0 2px 8px rgba(0,0,0,.07);
+    display: flex; gap: .6rem; background: #fff; border-radius: 18px;
+    padding: .8rem .9rem; margin-bottom: .6rem; box-shadow: 0 3px 12px rgba(24,34,48,.07);
 }
 .rank { font-weight: 700; color: #6366f1; min-width: 1.6rem; }
 .stat-body { flex: 1; }

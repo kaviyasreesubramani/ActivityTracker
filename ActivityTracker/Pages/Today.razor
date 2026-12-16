@@ -1,12 +1,14 @@
 @page "/today"
 @inject PlanService PlanStore
 @inject LogService LogStore
+@inject TrackerRepository Repository
 
 <PageTitle>My Day</PageTitle>
 
 <a class="back" href="">← Home</a>
 <h1>My Day</h1>
 <MyDayTabs />
+@if (!string.IsNullOrWhiteSpace(logMessage)) { <p class="notice">@logMessage</p> }
 
 @if (!loaded)
 {
@@ -56,6 +58,8 @@ else
     private readonly DateOnly today = DateOnly.FromDateTime(DateTime.Today);
     private DateOnly date;
     private bool loaded;
+    private string profileName = "Kaviyasree";
+    private string logMessage = "";
 
     private List<Plan> allPlans = new();
     private List<Plan> plansToday = new();
@@ -63,6 +67,8 @@ else
 
     protected override async Task OnInitializedAsync()
     {
+        var profile = await Repository.ReadAsync<UserProfileSettings>("user_profile");
+        if (!string.IsNullOrWhiteSpace(profile?.Name)) profileName = profile.Name.Trim();
         date = today;
         await LoadDay();
         loaded = true;
@@ -105,5 +111,6 @@ else
     {
         await LogStore.SaveAsync(entry);
         logs = await LogStore.GetForDateAsync(date);
+        logMessage = $"Nice work, {profileName}! Your progress is logged.";
     }
 }

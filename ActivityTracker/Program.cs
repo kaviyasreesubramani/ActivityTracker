@@ -11,5 +11,9 @@ builder.Services.AddScoped(sp => new HttpClient { BaseAddress = new Uri(builder.
 builder.Services.AddScoped<PlanService>();
 builder.Services.AddScoped<LogService>();
 builder.Services.AddScoped<BackupService>();
+builder.Services.AddScoped<TrackerRepository>();
+builder.Services.AddScoped<ExpenseService>();
+builder.Services.AddScoped<FoodService>();
+builder.Services.AddScoped<StudyService>();
 
 await builder.Build().RunAsync();

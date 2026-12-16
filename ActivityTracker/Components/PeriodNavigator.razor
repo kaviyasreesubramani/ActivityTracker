@@ -1,0 +1,11 @@
+<div class="period-nav" aria-label="Report period">
+    <button type="button" aria-label="Previous period" @onclick="() => OnShift.InvokeAsync(-1)">‹</button>
+    <strong>@Label</strong>
+    <button type="button" aria-label="Next period" @onclick="() => OnShift.InvokeAsync(1)" disabled="@NextDisabled">›</button>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public string Label { get; set; } = "";
+    [Parameter] public bool NextDisabled { get; set; }
+    [Parameter] public EventCallback<int> OnShift { get; set; }
+}

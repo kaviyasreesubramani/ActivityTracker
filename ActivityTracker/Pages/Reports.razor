@@ -21,11 +21,7 @@ else
         }
     </div>
 
-    <div class="nav">
-        <button @onclick="() => Shift(-1)">‹</button>
-        <strong>@PeriodLabel</strong>
-        <button @onclick="() => Shift(1)" disabled="@(end >= today)">›</button>
-    </div>
+    <PeriodNavigator Label="@PeriodLabel" NextDisabled="@(end >= today)" OnShift="Shift" />
 
     <div class="hero">
         <div class="ring @Tone(overall)">@(overall is null ? "–" : overall + "%")</div>
@@ -69,6 +65,8 @@ else
     }
     else
     {
+        <div class="two-col"><div>
+
         @if (view == ReportView.Month)
         {
             <div class="cal">
@@ -113,6 +111,8 @@ else
             </p>
         }
 
+        </div><div>
+
         <h3>By plan</h3>
         @if (planStats.Count == 0)
         {
@@ -152,6 +152,8 @@ else
                 </div>
             </div>
         }
+
+        </div></div>
     }
 }
 
@@ -239,6 +241,7 @@ else
         lead = ((int)start.DayOfWeek + 6) % 7;
 
         var items = days.Where(d => d.Counted).SelectMany(d => d.Items).Where(i => !i.Skipped).ToList();
+
         planStats = items
             .GroupBy(i => i.Plan.Id)
             .Select(g => new PlanStat(
@@ -302,7 +305,7 @@ else
     }
 
     private string ItemStatus(PlanResult i) =>
-    i.Skipped ? "Skipped" : i.Logged ? i.Percent + "%" : (start == today ? "Not logged yet" : "Missed · 0%");
+        i.Skipped ? "Skipped" : i.Logged ? i.Percent + "%" : (start == today ? "Not logged yet" : "Missed · 0%");
 
     private static string Fmt(int m) => $"{m / 60}h {m % 60}m";
 

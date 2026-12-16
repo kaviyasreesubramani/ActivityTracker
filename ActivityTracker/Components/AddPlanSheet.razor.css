@@ -124,3 +124,12 @@ label {
     background: #f3f4f6; color: #6b7280; border-radius: 10px;
     padding: .6rem .8rem; font-size: .85rem; margin: 1rem 0 0;
 }
+
+@media (min-width: 768px) {
+    .sheet {
+        top: 50%; bottom: auto; left: 50%; right: auto; margin: 0;
+        transform: translate(-50%, -50%); width: min(520px, calc(100vw - 3rem));
+        max-height: 85vh; border-radius: 22px;
+    }
+    .grip { display: none; }
+}

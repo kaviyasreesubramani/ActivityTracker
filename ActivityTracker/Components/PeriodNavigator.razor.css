@@ -1,0 +1,10 @@
+.period-nav {
+    display: flex; align-items: center; justify-content: space-between;
+    background: #fff; border-radius: 14px; padding: .5rem;
+    box-shadow: 0 2px 8px rgba(0,0,0,.07); margin-bottom: .9rem;
+}
+.period-nav button {
+    width: 42px; height: 42px; border: none; background: #eef0ff;
+    color: #6366f1; border-radius: 10px; font-size: 1.4rem;
+}
+.period-nav button:disabled { opacity: .35; }
