@@ -1,0 +1,59 @@
+@if (Points.Count == 0 || Points.All(point => point.Value is null) || (Type == "pie" && Points.All(point => point.Value.GetValueOrDefault() <= 0)))
+{
+    <p class="tracker-chart-empty">No recorded activity in this period yet.</p>
+}
+else if (Type == "pie")
+{
+    <div class="tracker-pie-layout">
+        <div class="tracker-pie" style="background:@PieGradient" role="img" aria-label="@Title category breakdown">
+            <div><b>@Points.Sum(point => point.Value.GetValueOrDefault())</b><small>@CenterLabel</small></div>
+        </div>
+        <ul class="tracker-legend">
+            @foreach (var point in Points.Where(point => point.Value.GetValueOrDefault() > 0))
+            {
+                <li><span class="tracker-legend-dot" style="background:@point.Color"></span><span>@point.Label</span><b>@point.Display</b></li>
+            }
+        </ul>
+    </div>
+}
+else
+{
+    <div class="tracker-bars" role="img" aria-label="@Title bar chart">
+        @foreach (var point in Points)
+        {
+            <div class="tracker-bar-column" title="@(point.Label + ": " + point.Display)">
+                <small class="tracker-bar-value">@point.Display</small>
+                <div class="tracker-bar-track"><span style="height:@BarHeight(point.Value)%;background:@point.Color"></span></div>
+                <small class="tracker-bar-label">@point.Label</small>
+            </div>
+        }
+    </div>
+}
+
+@code {
+    [Parameter] public string Title { get; set; } = "Activity chart";
+    [Parameter] public string Type { get; set; } = "bar";
+    [Parameter] public string CenterLabel { get; set; } = "items";
+    [Parameter] public IReadOnlyList<TrackerChartPoint> Points { get; set; } = Array.Empty<TrackerChartPoint>();
+
+    private decimal MaxValue => Points.Count == 0 ? 0 : Points.Max(point => point.Value.GetValueOrDefault());
+    private decimal BarHeight(decimal? value) => MaxValue <= 0 || value.GetValueOrDefault() <= 0 ? 0 : Math.Max(3, value.GetValueOrDefault() / MaxValue * 100);
+
+    private string PieGradient
+    {
+        get
+        {
+            var nonZero = Points.Where(point => point.Value.GetValueOrDefault() > 0).ToList();
+            var total = nonZero.Sum(point => point.Value.GetValueOrDefault());
+            if (total <= 0) return "#e5e7eb";
+            var cursor = 0m;
+            var stops = nonZero.Select(point =>
+            {
+                var start = cursor;
+                cursor += point.Value.GetValueOrDefault() / total * 100;
+                return $"{point.Color} {start.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture)}% {cursor.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture)}%";
+            });
+            return $"conic-gradient({string.Join(",", stops)})";
+        }
+    }
+}

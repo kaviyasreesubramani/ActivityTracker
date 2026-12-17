@@ -49,8 +49,9 @@ else
     <div class="seg">@foreach(var v in views){<button class="@(view==v?"on":"")" @onclick="()=>SetView(v)">@v</button>}</div>
     <PeriodNavigator Label="@periodLabel" NextDisabled="@(periodEnd>=today)" OnShift="Shift" />
     <div class="stats"><div class="panel"><small>Expenses</small><b>@Money(periodRows.Where(x=>x.Type==MoneyEntryType.Expense).Sum(x=>x.Amount))</b></div><div class="panel"><small>Income</small><b>@Money(periodRows.Where(x=>x.Type==MoneyEntryType.Income).Sum(x=>x.Amount))</b></div><div class="panel"><small>Net savings</small><b>@Money(periodRows.Where(x=>x.Type==MoneyEntryType.Income).Sum(x=>x.Amount)-periodRows.Where(x=>x.Type==MoneyEntryType.Expense).Sum(x=>x.Amount))</b></div></div>
-    <section class="panel"><h2>Expenses by category</h2>@foreach(var g in periodRows.Where(x=>x.Type==MoneyEntryType.Expense).GroupBy(x=>x.CategoryName).OrderByDescending(x=>x.Sum(y=>y.Amount))){<button class="breakdown" @onclick="()=>FilterCategory(g.Key)">@CategoryLabel(g.Key) <b>@Money(g.Sum(x=>x.Amount))</b></button>}</section>
-    <section class="panel"><h2>Income by category</h2>@foreach(var g in periodRows.Where(x=>x.Type==MoneyEntryType.Income).GroupBy(x=>x.CategoryName).OrderByDescending(x=>x.Sum(y=>y.Amount))){<button class="breakdown" @onclick="()=>FilterCategory(g.Key)">@CategoryLabel(g.Key) <b>@Money(g.Sum(x=>x.Amount))</b></button>}</section>
+    <section class="panel"><h2>Spending trend</h2><p>Daily spending for the selected period.</p><TrackerChart Title="Daily spending" Points="ExpenseTrendChart" /></section>
+    <section class="panel"><h2>Spending by category</h2><TrackerChart Title="Expense categories" Type="pie" CenterLabel="spent" Points="ExpenseCategoryChart" /></section>
+    <section class="panel"><h2>Income by category</h2><TrackerChart Title="Income categories" Points="IncomeCategoryChart" /></section>
     <section class="panel"><h2>Account breakdown</h2>@foreach(var g in periodRows.Where(x=>x.Type!=MoneyEntryType.Transfer).GroupBy(x=>x.AccountId)){<button class="breakdown" @onclick="()=>FilterAccount(g.Key)">@AccountName(g.Key) · in @Money(g.Where(x=>x.Type==MoneyEntryType.Income).Sum(x=>x.Amount)) · out @Money(g.Where(x=>x.Type==MoneyEntryType.Expense).Sum(x=>x.Amount))</button>}</section>
     <section class="panel"><h2>Period insights</h2><p>Daily average spending: <b>@Money(periodRows.Where(x=>x.Type==MoneyEntryType.Expense).Sum(x=>x.Amount)/Math.Max(1,periodEnd.DayNumber-periodStart.DayNumber+1))</b></p>@if(HighestSpend is MoneyEntry high){<p>Highest spending day: <b>@high.Date.ToString("d MMM") · @Money(high.Amount)</b></p>}<p>Compared with previous period: <b>@Comparison</b></p></section>
     <section class="panel"><h2>Transactions @if(reportCategory is not null || reportAccount is not null){<button @onclick="ClearFilter">Clear filter</button>}</h2>@foreach(var x in reportRows.OrderByDescending(x=>x.Date)){<div class="row"><span>@x.Date.ToString("d MMM") · @CategoryLabel(x.CategoryName)<small>@AccountName(x.AccountId)@(x.ToAccountId is Guid id?" → "+AccountName(id):"") @x.Note</small></span><b>@Money(x.Amount)</b></div>}</section>
@@ -81,6 +82,29 @@ else
     private void SetView(string v){view=v;Recalc();}private void Shift(int d){anchor=view switch{"Day"=>anchor.AddDays(d),"Week"=>anchor.AddDays(7*d),"Month"=>anchor.AddMonths(d),_=>anchor.AddYears(d)};if(anchor>today)anchor=today;Recalc();}
     private void Recalc(){(periodStart,periodEnd)=StudyService.Period(anchor,view);if(periodEnd>today)periodEnd=today;}
     private IEnumerable<MoneyEntry> periodRows=>entries.Where(x=>x.Date>=periodStart&&x.Date<=periodEnd);
+    private static readonly string[] ChartColors={"#6366f1","#f59e0b","#10b981","#ec4899","#06b6d4","#8b5cf6","#ef4444","#84cc16"};
+    private IReadOnlyList<TrackerChartPoint> ExpenseTrendChart
+    {
+        get
+        {
+            var rows=periodRows.Where(x=>x.Type==MoneyEntryType.Expense).ToList();
+            if(rows.Count==0)return Array.Empty<TrackerChartPoint>();
+            var buckets=view=="Year"
+                ? Enumerable.Range(periodStart.Month,periodEnd.Month-periodStart.Month+1).Select(month=>new DateOnly(periodStart.Year,month,1)).ToList()
+                : Enumerable.Range(0,periodEnd.DayNumber-periodStart.DayNumber+1).Select(offset=>periodStart.AddDays(offset)).ToList();
+            return buckets.Select(day=>
+            {
+                var value=view=="Year"
+                    ? rows.Where(x=>x.Date.Year==day.Year&&x.Date.Month==day.Month).Sum(x=>x.Amount)
+                    : rows.Where(x=>x.Date==day).Sum(x=>x.Amount);
+                var label=view=="Year"?day.ToString("MMM"):view=="Day"?day.ToString("d MMM"):day.ToString("d");
+                return new TrackerChartPoint(label,value,Money(value),"#f59e0b");
+            }).ToList();
+        }
+    }
+    private IReadOnlyList<TrackerChartPoint> ExpenseCategoryChart=>CategoryChart(MoneyEntryType.Expense);
+    private IReadOnlyList<TrackerChartPoint> IncomeCategoryChart=>CategoryChart(MoneyEntryType.Income);
+    private IReadOnlyList<TrackerChartPoint> CategoryChart(MoneyEntryType entryType)=>periodRows.Where(x=>x.Type==entryType).GroupBy(x=>x.CategoryName).OrderByDescending(g=>g.Sum(x=>x.Amount)).Select((g,index)=>new TrackerChartPoint(CategoryLabel(g.Key),g.Sum(x=>x.Amount),Money(g.Sum(x=>x.Amount)),ChartColors[index%ChartColors.Length])).ToList();
     private IEnumerable<MoneyEntry> reportRows=>periodRows.Where(x=>(reportCategory is null||x.CategoryName==reportCategory)&&(reportAccount is null||x.AccountId==reportAccount||x.ToAccountId==reportAccount));
     private MoneyEntry? HighestSpend=>periodRows.Where(x=>x.Type==MoneyEntryType.Expense).GroupBy(x=>x.Date).Select(g=>new MoneyEntry{Date=g.Key,Amount=g.Sum(x=>x.Amount)}).OrderByDescending(x=>x.Amount).FirstOrDefault();
     private string Comparison{get{var days=periodEnd.DayNumber-periodStart.DayNumber+1;var prevFrom=periodStart.AddDays(-days);var prevTo=periodEnd.AddDays(-days);var prev=entries.Where(x=>x.Type==MoneyEntryType.Expense&&x.Date>=prevFrom&&x.Date<=prevTo).Sum(x=>x.Amount);var current=periodRows.Where(x=>x.Type==MoneyEntryType.Expense).Sum(x=>x.Amount);return prev==0?(current==0?"No change":"No previous period data"): $"{(double)(current-prev)/ (double)prev:P0} vs previous period";}}

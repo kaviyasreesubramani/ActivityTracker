@@ -12,8 +12,9 @@
 
 <div class="home">
     <header class="greeting">
-        <p class="date">@DateTime.Now.ToString("dddd, d MMMM yyyy")</p>
+        <div class="date-time"><p class="date">@DateTime.Now.ToString("dddd, d MMMM yyyy")</p><time class="home-time">@currentTime</time></div>
         <h1>@Greeting</h1>
+        <p class="home-quote">“@DailyQuote”</p>
     </header>
 
     <details class="profile-card">
@@ -78,7 +79,7 @@
         new("My Day", "Plan your tasks", "📅", "today", "#6366f1"),
         new("Expense Book", "Track your spending", "💰", "expenses", "#f59e0b"),
         new("Food Diary", "What you ate today", "🍎", "food", "#10b981"),
-        new("Study Log", "Hours and topics", "📚", "study", "#ec4899")
+        new("Study Hub", "Focus and study time", "📚", "study", "#ec4899")
     };
 
     private readonly DateOnly today = DateOnly.FromDateTime(DateTime.Today);
@@ -93,10 +94,20 @@
     private string profileMessage = "";
     private TimeOnly? reminderTime = new(20, 0);
     private string reminderMessage = "";
+    private string currentTime = DateTime.Now.ToString("h:mm tt");
+    private System.Threading.Timer? clockTimer;
+    private static readonly string[] DailyQuotes =
+    {
+        "Small steps today make a stronger tomorrow.",
+        "Progress is built one ordinary day at a time.",
+        "A little care for yourself still counts.",
+        "Keep showing up; your effort is adding up."
+    };
     private PeriodicTimer? reminderTimer;
     private CancellationTokenSource? reminderCancellation;
 
     private string SummarySentence => $"Today: {loggedPlans} of {scheduledToday.Count} tasks logged · {Money(spentToday)} spent · {foodToday.Count} food entries · {Duration(studyMinutesToday)} studied";
+    private string DailyQuote => DailyQuotes[(DateTime.Today.DayOfYear - 1) % DailyQuotes.Length];
 
     protected override async Task OnInitializedAsync()
     {
@@ -122,6 +133,11 @@
         profile.Name = string.IsNullOrWhiteSpace(profile.Name) ? "Kaviyasree" : profile.Name.Trim();
         profileName = profile.Name;
         reminderTime = TimeOnly.TryParse(reminder.Time, out var savedTime) ? savedTime : new TimeOnly(20, 0);
+        clockTimer = new System.Threading.Timer(_ => _ = InvokeAsync(() =>
+        {
+            currentTime = DateTime.Now.ToString("h:mm tt");
+            StateHasChanged();
+        }), null, TimeSpan.FromSeconds(1), TimeSpan.FromMinutes(1));
         if (reminder.Enabled) StartReminderChecks();
     }
 
@@ -193,6 +209,7 @@
 
     public ValueTask DisposeAsync()
     {
+        clockTimer?.Dispose();
         StopReminderChecks();
         return ValueTask.CompletedTask;
     }

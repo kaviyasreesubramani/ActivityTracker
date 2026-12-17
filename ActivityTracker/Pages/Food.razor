@@ -23,9 +23,9 @@ else
 {
     <div class="seg">@foreach(var v in views){<button class="@(view==v?"on":"")" @onclick="()=>SetView(v)">@v</button>}</div><PeriodNavigator Label="@periodLabel" NextDisabled="@(periodEnd>=today)" OnShift="Shift"/>
     <div class="stats"><div class="panel"><small>Average food score</small><b>@AverageScore</b></div><div class="panel"><small>Junk food entries</small><b>@periodRows.Count(x=>x.IsJunk)</b></div><div class="panel"><small>Fruit & veg entries</small><b>@periodRows.Count(x=>x.IsFruitOrVegetable)</b></div></div>
-    <section class="panel"><h2>Health breakdown</h2><p>Each day’s score is the average of logged food category scores (Healthy 100, Okay 50, Unhealthy 0).</p><div class="row">Healthy <b>@periodRows.Count(x=>x.Health==FoodHealth.Healthy)</b></div><div class="row">Okay <b>@periodRows.Count(x=>x.Health==FoodHealth.Okay)</b></div><div class="row">Unhealthy <b>@periodRows.Count(x=>x.Health==FoodHealth.Unhealthy)</b></div><p>Current days without junk food: <b>@JunkFreeStreak</b></p></section>
-    <section class="panel"><h2>Food by category</h2>@foreach(var g in periodRows.GroupBy(x=>x.CategoryName).OrderByDescending(g=>g.Count())){<div class="row"><span>@CategoryLabel(g.Key)<small>@g.Count() entries</small></span><b>@FoodService.Score(g)</b></div>}</section>
-    <section class="panel"><h2>Daily scores</h2>@foreach(var g in periodRows.GroupBy(x=>x.Date).OrderByDescending(g=>g.Key)){<div class="row"><span>@g.Key.ToString("ddd, d MMM")</span><b>@FoodService.Score(g)</b></div>}</section>
+    <section class="panel"><h2>Meal health mix</h2><p>See how your logged meals split across your food health categories.</p><TrackerChart Title="Meal health mix" Type="pie" CenterLabel="meals" Points="FoodHealthChart" /><p>Current days without junk food: <b>@JunkFreeStreak</b></p></section>
+    <section class="panel"><h2>Daily food score</h2><p>Average health score for each day in this period.</p><TrackerChart Title="Daily food score" Points="FoodTrendChart" /></section>
+    <section class="panel"><h2>Food by category</h2><TrackerChart Title="Meals by category" Points="FoodCategoryChart" /></section>
 }
 
 @code{
@@ -43,6 +43,31 @@ else
     private void Recalc(){(periodStart,periodEnd)=StudyService.Period(anchor,view);if(periodEnd>today)periodEnd=today;}
     private IEnumerable<FoodEntry> periodRows=>entries.Where(x=>x.Date>=periodStart&&x.Date<=periodEnd);
     private int AverageScore{get{var scores=periodRows.GroupBy(x=>x.Date).Select(g=>FoodService.Score(g)).ToList();return scores.Count==0?0:(int)Math.Round(scores.Average());}}
+    private IReadOnlyList<TrackerChartPoint> FoodHealthChart=>new TrackerChartPoint[]
+    {
+        new("Healthy",periodRows.Count(x=>x.Health==FoodHealth.Healthy),$"{periodRows.Count(x=>x.Health==FoodHealth.Healthy)} meals","#10b981"),
+        new("Okay",periodRows.Count(x=>x.Health==FoodHealth.Okay),$"{periodRows.Count(x=>x.Health==FoodHealth.Okay)} meals","#f59e0b"),
+        new("Unhealthy",periodRows.Count(x=>x.Health==FoodHealth.Unhealthy),$"{periodRows.Count(x=>x.Health==FoodHealth.Unhealthy)} meals","#ef4444")
+    };
+    private IReadOnlyList<TrackerChartPoint> FoodTrendChart
+    {
+        get
+        {
+            if(!periodRows.Any())return Array.Empty<TrackerChartPoint>();
+            if(view=="Year")return periodRows.GroupBy(x=>x.Date.Month).OrderBy(g=>g.Key).Select(g=>
+            {
+                var daily=g.GroupBy(x=>x.Date).Select(day=>FoodService.Score(day)).ToList();
+                var score=(int)Math.Round(daily.Average());
+                return new TrackerChartPoint(new DateOnly(periodStart.Year,g.Key,1).ToString("MMM"),score,$"{score}%","#10b981");
+            }).ToList();
+            return periodRows.GroupBy(x=>x.Date).OrderBy(g=>g.Key).Select(g=>
+            {
+                var score=FoodService.Score(g);
+                return new TrackerChartPoint(view=="Day"?g.Key.ToString("d MMM"):g.Key.ToString("d"),score,$"{score}%","#10b981");
+            }).ToList();
+        }
+    }
+    private IReadOnlyList<TrackerChartPoint> FoodCategoryChart=>periodRows.GroupBy(x=>x.CategoryName).OrderByDescending(g=>g.Count()).Select((g,index)=>new TrackerChartPoint(CategoryLabel(g.Key),g.Count(),$"{g.Count()} meals",new[]{"#6366f1","#06b6d4","#ec4899","#8b5cf6"}[index%4])).ToList();
     private int JunkFreeStreak{get{var logged=entries.Where(x=>x.Date<=today).GroupBy(x=>x.Date).ToDictionary(g=>g.Key,g=>g.Any(x=>x.IsJunk));var day=today;if(!logged.ContainsKey(day))day=day.AddDays(-1);var count=0;while(logged.TryGetValue(day,out var junk)&&!junk){count++;day=day.AddDays(-1);}return count;}}
     private string CategoryLabel(string name)=>categories.Any(c=>c.Name==name&&c.Archived)?$"{name} (archived)":name;
     private string periodLabel=>view switch{"Day"=>anchor.ToString("ddd, d MMM yyyy"),"Week"=>$"{periodStart:d MMM} – {periodEnd:d MMM yyyy}","Month"=>periodStart.ToString("MMMM yyyy"),_=>periodStart.Year.ToString()};

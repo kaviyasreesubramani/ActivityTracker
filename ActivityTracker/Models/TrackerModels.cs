@@ -103,3 +103,5 @@ public class UserProfileSettings
 {
     public string Name { get; set; } = "Kaviyasree";
 }
+
+public record TrackerChartPoint(string Label, decimal? Value, string Display, string Color = "#6366f1");

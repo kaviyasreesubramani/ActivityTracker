@@ -33,6 +33,7 @@ else
 
     @if (view == ReportView.Day)
     {
+        <section class="panel"><h2>Plan completion</h2><TrackerChart Title="Daily plan completion" Points="DailyPlanChartPoints" /></section>
         <h3>Plans</h3>
         @if (dayItems.Count == 0)
         {
@@ -67,41 +68,7 @@ else
     {
         <div class="two-col"><div>
 
-        @if (view == ReportView.Month)
-        {
-            <div class="cal">
-                @foreach (var h in Dow)
-                {
-                    <span class="dow">@h</span>
-                }
-                @for (var i = 0; i < lead; i++)
-                {
-                    <span></span>
-                }
-                @foreach (var c in bars)
-                {
-                    <div class="cell @Tone(c.Value)">
-                        <small>@c.Label</small>
-                        <b>@(c.Value?.ToString() ?? "")</b>
-                    </div>
-                }
-            </div>
-        }
-        else
-        {
-            <div class="chart">
-                @foreach (var b in bars)
-                {
-                    <div class="col">
-                        <span class="val">@(b.Value?.ToString() ?? "–")</span>
-                        <div class="track">
-                            <div class="fill @Tone(b.Value)" style="height:@(b.Value ?? 0)%"></div>
-                        </div>
-                        <span class="lbl">@b.Label</span>
-                    </div>
-                }
-            </div>
-        }
+        <TrackerChart Title="Daily completion score" Points="ReportChartPoints" />
 
         @if (planStats.Count >= 2)
         {
@@ -163,14 +130,11 @@ else
     record PlanStat(Plan Plan, int Percent, int Days, int Minutes);
     record CatStat(string Name, int Percent);
 
-    private static readonly string[] Dow = { "M", "T", "W", "T", "F", "S", "S" };
-
     private readonly DateOnly today = DateOnly.FromDateTime(DateTime.Today);
     private bool loaded;
     private ReportView view = ReportView.Week;
     private DateOnly anchor;
     private DateOnly start, end;
-    private int lead;
 
     private List<Plan> plans = new();
     private List<LogEntry> logs = new();
@@ -181,6 +145,12 @@ else
     private List<PlanStat> planStats = new();
     private List<CatStat> catStats = new();
     private List<PlanResult> dayItems = new();
+    private IReadOnlyList<TrackerChartPoint> ReportChartPoints=>bars.Select(bar=>new TrackerChartPoint(bar.Label,(decimal?)bar.Value,bar.Value is int value?$"{value}%":"–",ChartColor(bar.Value))).ToList();
+    private IReadOnlyList<TrackerChartPoint> DailyPlanChartPoints=>dayItems.Select(item=>
+    {
+        decimal? score=item.Skipped?null:item.Logged?item.Percent:start==today?null:0;
+        return new TrackerChartPoint(item.Plan.Name,score,score is decimal value?$"{value:0}%":ItemStatus(item),score is null?"#d1d5db":ChartColor((int)score.Value));
+    }).ToList();
 
     protected override async Task OnInitializedAsync()
     {
@@ -238,8 +208,6 @@ else
 
         overall = counted.Count == 0 ? null : (int)Math.Round(counted.Average(d => d.Score!.Value));
         dayItems = days.FirstOrDefault()?.Items ?? new List<PlanResult>();
-        lead = ((int)start.DayOfWeek + 6) % 7;
-
         var items = days.Where(d => d.Counted).SelectMany(d => d.Items).Where(i => !i.Skipped).ToList();
 
         planStats = items
@@ -311,4 +279,6 @@ else
 
     private static string Tone(int? v) =>
         v is null ? "none" : v >= 80 ? "good" : v >= 50 ? "mid" : "low";
+
+    private static string ChartColor(int? v)=>v is null?"#d1d5db":v>=80?"#10b981":v>=50?"#f59e0b":"#ef4444";
 }

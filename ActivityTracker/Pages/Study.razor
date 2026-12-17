@@ -3,7 +3,7 @@
 @inject StudyService Store
 @inject TrackerRepository Repository
 
-<PageTitle>Study Log</PageTitle><a class="back" href="">← Home</a><h1>Study Log</h1>
+<PageTitle>Study Hub</PageTitle><a class="back" href="">← Home</a><h1>Study Hub</h1>
 <nav class="module-nav"><button class="module-nav-item @(mode==0?"on":"")" @onclick="ShowLog"><span class="nav-icon">📚</span>Add / Log</button><button class="module-nav-item @(mode==1?"on":"")" @onclick="ShowManage"><span class="nav-icon">⚙️</span>Manage</button><button class="module-nav-item @(mode==2?"on":"")" @onclick="ShowReports"><span class="nav-icon">📊</span>Reports</button></nav>
 @if(!string.IsNullOrWhiteSpace(message)){<p class="notice">@message</p>}
 @if(mode==0)
@@ -32,8 +32,8 @@ else
 {
     <div class="seg">@foreach(var v in views){<button class="@(view==v?"on":"")" @onclick="()=>SetView(v)">@v</button>}</div><PeriodNavigator Label="@periodLabel" NextDisabled="@(periodEnd>=today)" OnShift="Shift"/>
     <div class="stats"><div class="panel"><small>Study time</small><b>@Duration(periodSessions.Sum(s=>s.DurationMinutes))</b></div><div class="panel"><small>Target completion</small><b>@TargetPercent%</b></div><div class="panel"><small>Study days</small><b>@periodSessions.Select(s=>DateOnly.FromDateTime(s.StartedAt)).Distinct().Count()</b></div></div>
-    <section class="panel"><h2>Subject breakdown</h2>@foreach(var g in periodSessions.GroupBy(s=>s.PlanId).OrderByDescending(g=>g.Sum(s=>s.DurationMinutes))){<div class="row"><span>@PlanLabel(g.Key,g.First().PlanName)<small>@g.Count() sessions</small></span><b>@Duration(g.Sum(s=>s.DurationMinutes))</b></div>}</section>
-    <section class="panel"><h2>Daily study duration</h2>@foreach(var g in periodSessions.GroupBy(s=>DateOnly.FromDateTime(s.StartedAt)).OrderByDescending(g=>g.Key)){<div class="row"><span>@g.Key.ToString("ddd, d MMM")</span><b>@Duration(g.Sum(s=>s.DurationMinutes))</b></div>}</section>
+    <section class="panel"><h2>Study time by day</h2><p>Minutes studied in each day or month of this period.</p><TrackerChart Title="Study time trend" Points="StudyTrendChart" /></section>
+    <section class="panel"><h2>Study time by subject</h2><TrackerChart Title="Study time by subject" Points="SubjectChart" /></section>
     <section class="panel"><h2>Consistency</h2><p>Current streak: <b>@CurrentStreak</b> day(s)</p>@if(BestDay is DateOnly best){<p>Best study day: <b>@best.ToString("d MMM yyyy") · @Duration((int)sessions.Where(s=>DateOnly.FromDateTime(s.StartedAt)==best).Sum(s=>s.DurationMinutes))</b></p>}<p>Overall sessions recorded: @sessions.Count</p></section>
 }
 
@@ -62,6 +62,28 @@ else
     private void SetView(string v){view=v;Recalc();}private void Shift(int d){anchor=view switch{"Day"=>anchor.AddDays(d),"Week"=>anchor.AddDays(7*d),"Month"=>anchor.AddMonths(d),_=>anchor.AddYears(d)};if(anchor>today)anchor=today;Recalc();}
     private void Recalc(){(periodStart,periodEnd)=StudyService.Period(anchor,view);if(periodEnd>today)periodEnd=today;}private IEnumerable<StudySession> periodSessions=>sessions.Where(s=>DateOnly.FromDateTime(s.StartedAt)>=periodStart&&DateOnly.FromDateTime(s.StartedAt)<=periodEnd);
     private int TargetPercent{get{var days=Math.Max(1,periodEnd.DayNumber-periodStart.DayNumber+1);var months=(periodEnd.Year-periodStart.Year)*12+periodEnd.Month-periodStart.Month+1;var weekly=(days+6)/7;var target=plans.Where(p=>!p.Archived&&p.StartDate<=periodEnd&&(p.EndDate is null||p.EndDate>=periodStart)).Sum(p=>p.Frequency switch{StudyTargetFrequency.Daily=>p.TargetMinutes*days,StudyTargetFrequency.Weekly=>p.TargetMinutes*weekly,_=>p.TargetMinutes*months});return target==0?0:(int)Math.Min(100,Math.Round((double)periodSessions.Sum(s=>s.DurationMinutes)*100/target));}}
+    private IReadOnlyList<TrackerChartPoint> StudyTrendChart
+    {
+        get
+        {
+            if(!periodSessions.Any())return Array.Empty<TrackerChartPoint>();
+            if(view=="Year")return periodSessions.GroupBy(s=>s.StartedAt.Month).OrderBy(g=>g.Key).Select(g=>
+            {
+                var minutes=g.Sum(s=>s.DurationMinutes);
+                return new TrackerChartPoint(new DateOnly(periodStart.Year,g.Key,1).ToString("MMM"),minutes,Duration(minutes),"#ec4899");
+            }).ToList();
+            return periodSessions.GroupBy(s=>DateOnly.FromDateTime(s.StartedAt)).OrderBy(g=>g.Key).Select(g=>
+            {
+                var minutes=g.Sum(s=>s.DurationMinutes);
+                return new TrackerChartPoint(view=="Day"?g.Key.ToString("d MMM"):g.Key.ToString("d"),minutes,Duration(minutes),"#ec4899");
+            }).ToList();
+        }
+    }
+    private IReadOnlyList<TrackerChartPoint> SubjectChart=>periodSessions.GroupBy(s=>s.PlanId).OrderByDescending(g=>g.Sum(s=>s.DurationMinutes)).Select((g,index)=>
+    {
+        var minutes=g.Sum(s=>s.DurationMinutes);
+        return new TrackerChartPoint(PlanLabel(g.Key,g.First().PlanName),minutes,Duration(minutes),new[]{"#6366f1","#f59e0b","#10b981","#06b6d4","#8b5cf6","#ef4444"}[index%6]);
+    }).ToList();
     private string PlanLabel(Guid id,string name)=>plans.Any(p=>p.Id==id&&p.Archived)?$"{name} (archived)":name;
     private DateOnly? BestDay=>sessions.GroupBy(s=>DateOnly.FromDateTime(s.StartedAt)).OrderByDescending(g=>g.Sum(s=>s.DurationMinutes)).Select(g=>(DateOnly?)g.Key).FirstOrDefault();
     private int CurrentStreak{get{var days=sessions.Select(s=>DateOnly.FromDateTime(s.StartedAt)).ToHashSet();var d=today;if(!days.Contains(d))d=d.AddDays(-1);var n=0;while(days.Contains(d)){n++;d=d.AddDays(-1);}return n;}}

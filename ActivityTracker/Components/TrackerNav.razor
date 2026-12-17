@@ -1,0 +1,32 @@
+@implements IDisposable
+@inject NavigationManager Navigation
+
+@if (!IsHome)
+{
+    <nav class="tracker-nav" aria-label="Main tracker navigation">
+        <a class="@ItemClass("myday")" href="today" aria-current="@(IsActive("myday") ? "page" : null)"><span class="tracker-nav-icon">📅</span><span>My Day</span></a>
+        <a class="@ItemClass("expenses")" href="expenses" aria-current="@(IsActive("expenses") ? "page" : null)"><span class="tracker-nav-icon">💰</span><span>Expense Book</span></a>
+        <a class="@ItemClass("food")" href="food" aria-current="@(IsActive("food") ? "page" : null)"><span class="tracker-nav-icon">🍎</span><span>Food Diary</span></a>
+        <a class="@ItemClass("study")" href="study" aria-current="@(IsActive("study") ? "page" : null)"><span class="tracker-nav-icon">📚</span><span>Study Hub</span></a>
+    </nav>
+}
+
+@code {
+    private string CurrentPath => Navigation.ToBaseRelativePath(Navigation.Uri).Split('?', '#')[0].Trim('/').ToLowerInvariant();
+    private bool IsHome => string.IsNullOrEmpty(CurrentPath);
+
+    protected override void OnInitialized() => Navigation.LocationChanged += HandleLocationChanged;
+
+    private bool IsActive(string section) => section switch
+    {
+        "myday" => CurrentPath is "today" or "myday" or "reports",
+        "expenses" => CurrentPath == "expenses",
+        "food" => CurrentPath == "food",
+        "study" => CurrentPath == "study",
+        _ => false
+    };
+
+    private string ItemClass(string section) => $"tracker-nav-item{(IsActive(section) ? " active" : "")}";
+    private void HandleLocationChanged(object? sender, LocationChangedEventArgs e) => _ = InvokeAsync(StateHasChanged);
+    public void Dispose() => Navigation.LocationChanged -= HandleLocationChanged;
+}

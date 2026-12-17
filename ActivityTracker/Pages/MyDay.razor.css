@@ -15,7 +15,7 @@
 .plan-btn-icon { font-size: 1.8rem; }
 .plan-btn-text { display: flex; flex-direction: column; flex: 1; }
 .plan-btn-text strong { font-size: 1.15rem; }
-.plan-btn-text small { opacity: .85; font-size: .8rem; }
+.plan-btn-text small { color: rgba(255,255,255,.96); opacity: 1; font-size: .85rem; font-weight: 600; }
 .plan-btn-arrow { font-size: 1.4rem; }
 
 @keyframes float {
