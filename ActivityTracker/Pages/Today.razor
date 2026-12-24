@@ -8,7 +8,7 @@
 <a class="back" href="">← Home</a>
 <h1>My Day</h1>
 <MyDayTabs />
-@if (!string.IsNullOrWhiteSpace(logMessage)) { <p class="notice">@logMessage</p> }
+<MessageDialog Message="@logMessage" OnClose="DismissMessage" />
 
 @if (!loaded)
 {
@@ -52,9 +52,24 @@ else
             <LogCard @key="@(p.Id + date.ToString("O"))" Plan="p" Entry="GetLog(p)" Date="date" OnLogged="HandleLogged" />
         }
     }
+
+    @if (otherOncePlans.Any())
+    {
+        <section class="panel">
+            <h2>Other one-time plans</h2>
+            <p>Plans appear on their start date. Open a past date to log a missed plan.</p>
+            @foreach (var p in otherOncePlans)
+            {
+                <div class="row"><span><b>@p.Name</b><small>@p.StartDate.ToString("d MMM yyyy") · @(p.StartDate > today ? "Upcoming" : "Not logged")</small></span>
+                    @if (p.StartDate <= today) { <button @onclick="() => OpenPlanDate(p.StartDate)">Log date</button> }
+                </div>
+            }
+        </section>
+    }
 }
 
 @code {
+    private void DismissMessage()=>logMessage="";
     private readonly DateOnly today = DateOnly.FromDateTime(DateTime.Today);
     private DateOnly date;
     private bool loaded;
@@ -64,6 +79,8 @@ else
     private List<Plan> allPlans = new();
     private List<Plan> plansToday = new();
     private List<LogEntry> logs = new();
+    private List<LogEntry> allLogs = new();
+    private IEnumerable<Plan> otherOncePlans => allPlans.Where(p => !p.Archived && p.Repeat == RepeatType.Once && p.StartDate != date && !allLogs.Any(l => l.PlanId == p.Id)).OrderBy(p => p.StartDate);
 
     protected override async Task OnInitializedAsync()
     {
@@ -77,8 +94,9 @@ else
     private async Task LoadDay()
     {
         allPlans = await PlanStore.GetAllPlansAsync();
-        plansToday = allPlans.Where(p => PlanSchedule.IsScheduledOn(p, date)).ToList();
-        logs = await LogStore.GetForDateAsync(date);
+        plansToday = allPlans.Where(p => PlanSchedule.IsScheduledOn(p, date)).Select(p=>PlanSchedule.Resolve(p,date)).ToList();
+        allLogs = await LogStore.GetAllAsync();
+        logs = allLogs.Where(l => l.Date == date).ToList();
     }
 
     private LogEntry? GetLog(Plan p) => logs.FirstOrDefault(l => l.PlanId == p.Id);
@@ -107,10 +125,17 @@ else
         await LoadDay();
     }
 
+    private async Task OpenPlanDate(DateOnly day)
+    {
+        date = day;
+        await LoadDay();
+    }
+
     private async Task HandleLogged(LogEntry entry)
     {
         await LogStore.SaveAsync(entry);
-        logs = await LogStore.GetForDateAsync(date);
+        allLogs = await LogStore.GetAllAsync();
+        logs = allLogs.Where(l => l.Date == date).ToList();
         logMessage = $"Nice work, {profileName}! Your progress is logged.";
     }
 }

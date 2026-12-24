@@ -1,0 +1,47 @@
+@inject TrackerRepository Repository
+@inject WeeklyReportService Reports
+
+<div class="profile-overlay" @onclick="OnClose">
+    <aside class="profile-panel" role="dialog" aria-modal="true" aria-labelledby="profile-title" @onclick:stopPropagation="true" @onkeydown="HandleKey">
+        <div class="panel-heading"><h2 id="profile-title">Your profile</h2><button class="close" aria-label="Close profile" @onclick="OnClose">×</button></div>
+        <p class="muted">Your details are saved in this browser.</p>
+        <form @onsubmit="Save" @onsubmit:preventDefault>
+            <label for="profile-name">Name</label><input id="profile-name" maxlength="40" required @bind="draft.Name" />
+            <label for="profile-phone">Phone number</label><input id="profile-phone" type="tel" autocomplete="tel" placeholder="Include country code" @bind="draft.Phone" />
+            <label for="profile-email">Email address</label><input id="profile-email" type="email" autocomplete="email" placeholder="you@example.com" @bind="draft.Email" />
+            <button class="primary" type="submit">Save profile</button>
+        </form>
+        <section class="report-card">
+            <h3>Weekly report</h3>
+            <p>Download the last 7 days of My Day, Expense Book, Food Diary and Study Hub. Open the report to print or save as PDF.</p>
+            <button @onclick="Download">Download report</button>
+        </section>
+        @if(!string.IsNullOrEmpty(message)){<p role="status" class="muted">@message</p>}
+    </aside>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public UserProfileSettings Profile { get; set; } = new();
+    [Parameter] public EventCallback OnClose { get; set; }
+    [Parameter] public EventCallback<UserProfileSettings> OnSaved { get; set; }
+    private UserProfileSettings draft=new();
+    private string message="";
+    protected override void OnInitialized() => draft=new(){Name=Profile.Name,Phone=Profile.Phone,Email=Profile.Email};
+    private async Task Save()
+    {
+        if(string.IsNullOrWhiteSpace(draft.Name)){message="Enter your name.";return;}
+        draft.Name=draft.Name.Trim(); draft.Phone=draft.Phone.Trim(); draft.Email=draft.Email.Trim();
+        await Repository.WriteAsync("user_profile",draft);
+        await OnSaved.InvokeAsync(new UserProfileSettings{Name=draft.Name,Phone=draft.Phone,Email=draft.Email});
+        message="Profile saved.";
+    }
+    private async Task Download()
+    {
+        await Reports.DownloadAsync(Profile);
+        message="Report download started.";
+    }
+    private async Task HandleKey(KeyboardEventArgs e)
+    {
+        if(e.Key=="Escape")await OnClose.InvokeAsync();
+    }
+}

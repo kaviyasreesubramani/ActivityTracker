@@ -26,11 +26,17 @@ public class PlanService
         await SaveAsync(plans);
     }
 
-    public async Task UpdatePlanAsync(Plan updated)
+    public async Task UpdatePlanAsync(Plan updated, DateOnly effectiveDate)
     {
         var plans = await GetAllPlansAsync();
         var i = plans.FindIndex(p => p.Id == updated.Id);
         if (i < 0) return;
+        var original=plans[i];
+        var revisions=original.Revisions.ToList();
+        if(revisions.Count==0)revisions.Add(PlanRevision.From(original,DateOnly.MinValue));
+        revisions.RemoveAll(r=>r.EffectiveDate>=effectiveDate);
+        revisions.Add(PlanRevision.From(updated,effectiveDate));
+        updated.Revisions=revisions.OrderBy(r=>r.EffectiveDate).ToList();
         plans[i] = updated;
         await SaveAsync(plans);
     }

@@ -7,6 +7,7 @@
 <a class="back" href="">← Home</a>
 <h1>My Day</h1>
 <MyDayTabs />
+<MessageDialog Message="@message" OnClose="DismissMessage" />
 
 @if (plans is null)
 {
@@ -32,11 +33,11 @@ else
     <p class="tip">💡 Log your progress every night in the <b>Today</b> tab.</p>
     <button class="add-btn" @onclick="OpenSheet">＋ Add plan</button>
 
-    @for (var i = 0; i < plans.Count; i++)
+    <h2>Active and upcoming plans</h2>
+    @if(!activePlans.Any()){<p class="muted">No active plans.</p>}
+    @foreach (var p in activePlans)
     {
-        var p = plans[i];
         <div class="plan">
-            <span class="num">@(i + 1))</span>
             <span class="cat-ico">@CategoryInfo.Icon(p.Category)</span>
             <div class="plan-info">
                 <div class="plan-name">@p.Name</div>
@@ -46,46 +47,74 @@ else
             <button class="del" @onclick="() => DeletePlan(p)" aria-label="Delete plan">🗑️</button>
         </div>
     }
+    @if(expiredPlans.Any())
+    {
+        <h2>Expired and archived plans</h2>
+        @foreach(var p in expiredPlans)
+        {
+            <div class="plan"><span class="cat-ico">@CategoryInfo.Icon(p.Category)</span>
+                <div class="plan-info"><div class="plan-name">@p.Name</div><div class="plan-meta">@Describe(p) · @(p.Archived?"Archived":"Expired")</div></div>
+                @if(!p.Archived){<button class="edit" @onclick="()=>EditPlan(p)" aria-label="Edit plan">✏️</button>}
+                <button class="reuse" @onclick="()=>UseAgain(p)">Use again</button>
+            </div>
+        }
+    }
 }
 
 @if (showSheet)
 {
-    <AddPlanSheet Existing="editing" OnSave="SavePlan" OnClose="CloseSheet" />
+    <AddPlanSheet Existing="editing" CopyFrom="copying" OnSave="SavePlan" OnClose="CloseSheet" />
 }
 
 @code {
+    private string message=""; private void DismissMessage()=>message="";
     private List<Plan>? plans;
     private bool showSheet;
     private Plan? editing;
+    private Plan? copying;
+    private DateOnly today=DateOnly.FromDateTime(DateTime.Today);
+    private IEnumerable<Plan> activePlans=>plans!.Where(p=>!p.Archived&&!Expired(p));
+    private IEnumerable<Plan> expiredPlans=>plans!.Where(p=>p.Archived||Expired(p));
+    private bool Expired(Plan p)=>(p.EndDate is DateOnly end&&end<today)||(p.Repeat==RepeatType.Once&&p.StartDate<today);
 
     protected override async Task OnInitializedAsync() =>
-        plans = await Store.GetPlansAsync();
+        plans = await Store.GetAllPlansAsync();
 
     private void OpenSheet()
     {
         editing = null;
+        copying = null;
         showSheet = true;
     }
 
     private void EditPlan(Plan p)
     {
         editing = p;
+        copying = null;
         showSheet = true;
+    }
+
+    private void UseAgain(Plan p)
+    {
+        editing=null;copying=p;showSheet=true;
+        message="Plan details loaded. Review them before saving.";
     }
 
     private void CloseSheet()
     {
         showSheet = false;
         editing = null;
+        copying = null;
     }
 
-    private async Task SavePlan(Plan plan)
+    private async Task SavePlan(PlanSaveRequest request)
     {
-        if (editing is null) await Store.AddPlanAsync(plan);
-        else await Store.UpdatePlanAsync(plan);
+        if (editing is null) await Store.AddPlanAsync(request.Plan);
+        else await Store.UpdatePlanAsync(request.Plan,request.EffectiveDate);
 
-        plans = await Store.GetPlansAsync();
+        plans = await Store.GetAllPlansAsync();
         CloseSheet();
+        message="Plan saved successfully.";
     }
 
     private async Task DeletePlan(Plan p)
@@ -94,14 +123,19 @@ else
         if (!sure) return;
 
         await Store.ArchivePlanAsync(p.Id);
-        plans = await Store.GetPlansAsync();
+        message="Plan archived. Past logs are kept.";
+        plans = await Store.GetAllPlansAsync();
     }
 
     private static string Describe(Plan p)
     {
-        var type = p.Type == PlanType.Time
-            ? $"{p.TargetMinutes / 60}h {p.TargetMinutes % 60}m"
-            : "Yes/No";
+        var type = p.Type switch
+        {
+            PlanType.Time => $"{p.TargetMinutes / 60}h {p.TargetMinutes % 60}m",
+            PlanType.Count => $"{p.TargetCount} {p.CountUnit}",
+            PlanType.Progress => "Custom percentage",
+            _ => "Yes/No"
+        };
 
         var repeat = p.Repeat switch
         {

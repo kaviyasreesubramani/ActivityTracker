@@ -1,0 +1,24 @@
+@if (!Points.Any(p=>p.Income>0 || p.Expense>0))
+{
+    <p>No income or expenses recorded in this period.</p>
+}
+else
+{
+    <div class="flow-legend"><span><i class="income"></i> Income</span><span><i class="expense"></i> Expenses</span></div>
+    <div class="flow-chart">
+        @foreach(var p in Points)
+        {
+            <div class="flow-row">
+                <b>@p.Label</b>
+                <div class="flow-line"><span class="track"><i class="income" style="width:@Width(p.Income)%"></i></span><small>@Money(p.Income)</small></div>
+                <div class="flow-line"><span class="track"><i class="expense" style="width:@Width(p.Expense)%"></i></span><small>@Money(p.Expense)</small></div>
+            </div>
+        }
+    </div>
+}
+@code {
+    [Parameter] public IReadOnlyList<AccountFlowPoint> Points { get; set; } = Array.Empty<AccountFlowPoint>();
+    private decimal Max => Points.SelectMany(p=>new[]{p.Income,p.Expense}).DefaultIfEmpty().Max();
+    private string Width(decimal value) => (Max<=0?0:value/Max*100).ToString("0.##",System.Globalization.CultureInfo.InvariantCulture);
+    private static string Money(decimal value) => value.ToString("C",System.Globalization.CultureInfo.GetCultureInfo("en-IN"));
+}

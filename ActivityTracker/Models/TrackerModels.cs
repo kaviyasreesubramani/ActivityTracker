@@ -6,6 +6,7 @@ public class MoneyAccount
     public string Name { get; set; } = "";
     public decimal OpeningBalance { get; set; }
     public bool Archived { get; set; }
+    public DateOnly? DeletedOn { get; set; }
 }
 
 public enum MoneyEntryType { Expense, Income, Transfer }
@@ -102,6 +103,9 @@ public class DailyReminderSettings
 public class UserProfileSettings
 {
     public string Name { get; set; } = "Kaviyasree";
+    public string Phone { get; set; } = "";
+    public string Email { get; set; } = "";
 }
 
 public record TrackerChartPoint(string Label, decimal? Value, string Display, string Color = "#6366f1");
+public record AccountFlowPoint(string Label, decimal Income, decimal Expense);

@@ -6,7 +6,7 @@ else if (Type == "pie")
 {
     <div class="tracker-pie-layout">
         <div class="tracker-pie" style="background:@PieGradient" role="img" aria-label="@Title category breakdown">
-            <div><b>@Points.Sum(point => point.Value.GetValueOrDefault())</b><small>@CenterLabel</small></div>
+            <div><b>@(CenterValue ?? Points.Sum(point => point.Value.GetValueOrDefault()).ToString())</b><small>@CenterLabel</small></div>
         </div>
         <ul class="tracker-legend">
             @foreach (var point in Points.Where(point => point.Value.GetValueOrDefault() > 0))
@@ -34,10 +34,12 @@ else
     [Parameter] public string Title { get; set; } = "Activity chart";
     [Parameter] public string Type { get; set; } = "bar";
     [Parameter] public string CenterLabel { get; set; } = "items";
+    [Parameter] public string? CenterValue { get; set; }
+    [Parameter] public decimal? ScaleMaximum { get; set; }
     [Parameter] public IReadOnlyList<TrackerChartPoint> Points { get; set; } = Array.Empty<TrackerChartPoint>();
 
-    private decimal MaxValue => Points.Count == 0 ? 0 : Points.Max(point => point.Value.GetValueOrDefault());
-    private decimal BarHeight(decimal? value) => MaxValue <= 0 || value.GetValueOrDefault() <= 0 ? 0 : Math.Max(3, value.GetValueOrDefault() / MaxValue * 100);
+    private decimal MaxValue => ScaleMaximum ?? (Points.Count == 0 ? 0 : Points.Max(point => point.Value.GetValueOrDefault()));
+    private string BarHeight(decimal? value) => (MaxValue <= 0 || value.GetValueOrDefault() <= 0 ? 0 : Math.Min(100, value.GetValueOrDefault() / MaxValue * 100)).ToString("0.##", System.Globalization.CultureInfo.InvariantCulture);
 
     private string PieGradient
     {

@@ -28,8 +28,9 @@ public static class ReportBuilder
             var dayLogs = byDate[d].ToList();
             var items = new List<PlanResult>();
 
-            foreach (var p in plans)
+            foreach (var storedPlan in plans)
             {
+                var p=PlanSchedule.Resolve(storedPlan,d);
                 var log = dayLogs.FirstOrDefault(l => l.PlanId == p.Id);
                 if (!PlanSchedule.IsScheduledOn(p, d) && log is null) continue;
 

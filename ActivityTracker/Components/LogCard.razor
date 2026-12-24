@@ -1,93 +1,88 @@
 <div class="card-log @StateClass">
     <div class="head">
-        <div>
-            <div class="name">@Plan.Name</div>
-            <div class="meta">@Plan.Category@(Plan.Type == PlanType.Time ? $" · target {Fmt(Plan.TargetMinutes)}" : "")</div>
-        </div>
-        @if (Entry is not null)
-        {
-            <span class="pct">@(Entry.Skipped ? "Skipped" : Entry.Percent + "%")</span>
-        }
+        <div><div class="name">@Plan.Name</div><div class="meta">@Plan.Category · @TargetLabel</div></div>
+        <span class="pct">@(Entry is null?"Not logged":Entry.Skipped?"Skipped":Entry.Percent+"%")</span>
     </div>
-
-    @if (Plan.Type == PlanType.YesNo)
+    @if(Entry is not null&&!Entry.Skipped)
+    {
+        <div class="progress-track"><span style="width:@Math.Clamp(Entry.Percent,0,100)%"></span></div>
+    }
+    @if(Plan.Type==PlanType.YesNo)
     {
         <div class="opts">
-            <button class="@Btn(100)" @onclick="() => LogYesNo(100)">✅ Completed</button>
-            <button class="@Btn(50)" @onclick="() => LogYesNo(50)">🟡 Partially</button>
-            <button class="@Btn(0)" @onclick="() => LogYesNo(0)">❌ Not done</button>
+            <button class="@Btn(100)" @onclick="()=>Emit(100,0,0,false)">Completed</button>
+            <button class="@Btn(0)" @onclick="()=>Emit(0,0,0,false)">Not done</button>
         </div>
     }
     else
     {
         <div class="time-row">
-            <input type="number" min="0" max="24" @bind="hours" /> <span>hr</span>
-            <input type="number" min="0" max="59" @bind="minutes" /> <span>min</span>
-            <button class="save-time" @onclick="LogTime">Save</button>
+            @if(Plan.Type==PlanType.Time)
+            {
+                <input aria-label="Hours" type="number" min="0" max="999" @bind="hours"/> <span>hr</span>
+                <input aria-label="Minutes" type="number" min="0" max="59" @bind="minutes"/> <span>min</span>
+            }
+            else if(Plan.Type==PlanType.Count)
+            {
+                <input aria-label="Actual count" type="number" min="0" @bind="count"/> <span>@Plan.CountUnit</span>
+            }
+            else
+            {
+                <input aria-label="Progress percentage" type="number" min="0" max="100" @bind="progress"/> <span>%</span>
+            }
+            <button class="save-time" @onclick="LogAmount">Save</button>
         </div>
     }
-
-    <div class="foot">
-        <input class="note" placeholder="Note (optional)" @bind="note" @bind:after="NoteChanged" />
-        <button class="skip @(Entry?.Skipped == true ? "on" : "")" @onclick="LogSkip">⏭ Skip</button>
-    </div>
+    @if(error is not null){<p class="log-error">@error</p>}
+    <div class="foot"><input class="note" placeholder="Note (optional)" @bind="note" @bind:after="NoteChanged"/>
+        <button class="skip @(Entry?.Skipped==true?"on":"")" @onclick="()=>Emit(0,0,0,true)">Skip</button></div>
 </div>
 
 @code {
-    [Parameter, EditorRequired] public Plan Plan { get; set; } = default!;
+    [Parameter,EditorRequired] public Plan Plan { get; set; }=default!;
     [Parameter] public LogEntry? Entry { get; set; }
     [Parameter] public DateOnly Date { get; set; }
     [Parameter] public EventCallback<LogEntry> OnLogged { get; set; }
-
-    private int hours;
-    private int minutes;
-    private string note = "";
-
+    private int hours,minutes,count,progress;
+    private string note="";
+    private string? error;
     protected override void OnInitialized()
     {
-        if (Entry is not null)
-        {
-            hours = Entry.ActualMinutes / 60;
-            minutes = Entry.ActualMinutes % 60;
-            note = Entry.Note;
-        }
+        if(Entry is null)return;
+        hours=Entry.ActualMinutes/60;minutes=Entry.ActualMinutes%60;
+        count=Entry.ActualCount;progress=Entry.Percent;note=Entry.Note;
     }
-
-    private string StateClass =>
-        Entry is null ? "" :
-        Entry.Skipped ? "skipped" :
-        Entry.Percent >= 80 ? "good" : Entry.Percent >= 50 ? "mid" : "low";
-
-    private string Btn(int value) =>
-        Entry is not null && !Entry.Skipped && Entry.Percent == value ? "opt on" : "opt";
-
-    private static string Fmt(int m) => $"{m / 60}h {m % 60}m";
-
-    private Task LogYesNo(int percent) => Emit(percent, 0, false);
-
-    private Task LogSkip() => Emit(0, 0, true);
-
-    private Task LogTime()
+    private string TargetLabel=>Plan.Type switch
     {
-        var actual = hours * 60 + minutes;
-        var percent = Plan.TargetMinutes <= 0
-            ? 0
-            : (int)Math.Min(100, Math.Round(actual * 100.0 / Plan.TargetMinutes));
-        return Emit(percent, actual, false);
-    }
-
-    private Task NoteChanged() =>
-        Entry is null ? Task.CompletedTask : Emit(Entry.Percent, Entry.ActualMinutes, Entry.Skipped);
-
-    private Task Emit(int percent, int actualMinutes, bool skipped) =>
-        OnLogged.InvokeAsync(new LogEntry
+        PlanType.Time=>$"Target {Plan.TargetMinutes/60}h {Plan.TargetMinutes%60}m",
+        PlanType.Count=>$"Target {Plan.TargetCount} {Plan.CountUnit}",
+        PlanType.Progress=>"Custom progress",
+        _=>"Yes / No"
+    };
+    private string StateClass=>Entry is null?"":Entry.Skipped?"skipped":Entry.Percent>=80?"good":Entry.Percent>=50?"mid":"low";
+    private string Btn(int value)=>Entry is not null&&!Entry.Skipped&&Entry.Percent==value?"opt on":"opt";
+    private Task LogAmount()
+    {
+        error=null;
+        if(Plan.Type==PlanType.Time)
         {
-            Id = Entry?.Id ?? Guid.NewGuid(),
-            PlanId = Plan.Id,
-            Date = Date,
-            Percent = percent,
-            ActualMinutes = actualMinutes,
-            Skipped = skipped,
-            Note = note.Trim()
-        });
+            if(hours<0||hours>999||minutes<0||minutes>59){error="Enter valid hours and minutes.";return Task.CompletedTask;}
+            var actual=hours*60+minutes;
+            return Emit(Percent(actual,Plan.TargetMinutes),actual,0,false);
+        }
+        if(Plan.Type==PlanType.Count)
+        {
+            if(count<0){error="Enter a count of zero or more.";return Task.CompletedTask;}
+            return Emit(Percent(count,Plan.TargetCount),0,count,false);
+        }
+        if(progress<0||progress>100){error="Enter a percentage from 0 to 100.";return Task.CompletedTask;}
+        return Emit(progress,0,0,false);
+    }
+    private static int Percent(int actual,int target)=>target<=0?0:(int)Math.Min(100,Math.Round(actual*100.0/target));
+    private Task NoteChanged()=>Entry is null?Task.CompletedTask:Emit(Entry.Percent,Entry.ActualMinutes,Entry.ActualCount,Entry.Skipped);
+    private Task Emit(int percent,int actual,int actualCount,bool skipped)=>OnLogged.InvokeAsync(new LogEntry
+    {
+        Id=Entry?.Id??Guid.NewGuid(),PlanId=Plan.Id,Date=Date,Percent=percent,
+        ActualMinutes=actual,ActualCount=actualCount,Skipped=skipped,Note=note.Trim()
+    });
 }

@@ -13,64 +13,51 @@
 <div class="home">
     <header class="greeting">
         <div class="date-time"><p class="date">@DateTime.Now.ToString("dddd, d MMMM yyyy")</p><time class="home-time">@currentTime</time></div>
+        <button class="profile-trigger" aria-label="Open profile" title="Your profile" @onclick="OpenProfile"><span aria-hidden="true">@Initials</span></button>
         <h1>@Greeting</h1>
         <p class="home-quote">“@DailyQuote”</p>
     </header>
 
-    <details class="profile-card">
-        <summary>👤 Your profile <span>@profile.Name</span></summary>
-        <div class="profile-editor">
-            <label for="profile-name">What should I call you?</label>
-            <input id="profile-name" maxlength="40" @bind="profileName" placeholder="Your name" />
-            <button @onclick="SaveProfile">Save name</button>
-        </div>
-        @if (!string.IsNullOrWhiteSpace(profileMessage)) { <small class="profile-message">@profileMessage</small> }
-    </details>
+    <nav class="home-trackers" aria-label="Open a tracker">
+        @foreach (var t in trackers)
+        {
+            <a class="tile" href="@t.Link" style="--accent:@t.Color">
+                <span class="icon">@t.Icon</span><span class="title">@t.Title</span><span class="sub">@t.Subtitle</span>
+            </a>
+        }
+    </nav>
 
     <section class="day-summary">
         <div class="summary-heading">
             <div><p class="eyebrow">DAILY SUMMARY</p><h2>Today at a glance</h2></div>
-            <a href="today">Open My Day →</a>
         </div>
         <p class="summary-sentence">@SummarySentence</p>
         <div class="summary-grid">
-            <a href="today" class="summary-stat"><span>My Day</span><b>@loggedPlans / @scheduledToday.Count</b><small>plans logged</small></a>
-            <a href="expenses" class="summary-stat"><span>Expense Book</span><b>@Money(spentToday)</b><small>spent today</small></a>
-            <a href="food" class="summary-stat"><span>Food Diary</span><b>@foodToday.Count entries</b><small>score @FoodService.Score(foodToday)</small></a>
-            <a href="study" class="summary-stat"><span>Study Hub</span><b>@Duration(studyMinutesToday)</b><small>studied today</small></a>
+            <div class="summary-stat"><span>My Day</span><b>@loggedPlans / @scheduledToday.Count</b><small>plans logged</small></div>
+            <div class="summary-stat"><span>Expense Book</span><b>@Money(spentToday)</b><small>spent today</small></div>
+            <div class="summary-stat"><span>Food Diary</span><b>@foodToday.Count entries</b><small>@foodToday.Count(x=>x.Health==FoodHealth.Healthy) healthy</small></div>
+            <div class="summary-stat"><span>Study Hub</span><b>@Duration(studyMinutesToday)</b><small>studied today</small></div>
         </div>
     </section>
 
-    <nav class="mobile-tracker-shortcuts" aria-label="Open a tracker">
-        <a href="today"><span>📅</span><small>My Day</small></a>
-        <a href="expenses"><span>💰</span><small>Expense Book</small></a>
-        <a href="food"><span>🍎</span><small>Food Diary</small></a>
-        <a href="study"><span>📚</span><small>Study Hub</small></a>
-    </nav>
-
     <section class="reminder-card">
-        <div><h2>Daily reminder</h2><p>Choose a time to nudge yourself to update your trackers.</p></div>
+        <div><h2>Set reminder</h2><p>Set a reminder to log your day.</p></div>
         <div class="reminder-controls">
             <label><input type="checkbox" @bind="reminder.Enabled" /> Turn on</label>
             <input type="time" aria-label="Reminder time" @bind="reminderTime" />
             <button @onclick="SaveReminder">Save reminder</button>
         </div>
         @if (!string.IsNullOrWhiteSpace(reminderMessage)) { <small class="reminder-message">@reminderMessage</small> }
-        <small class="reminder-note">Alerts work while the app is open. The browser or phone may suppress them when the app is closed or the screen is locked.</small>
+
     </section>
 
-    <div class="tiles">
-        @foreach (var t in trackers)
-        {
-            <a class="tile" href="@t.Link" style="--accent:@t.Color">
-                <span class="icon">@t.Icon</span>
-                <span class="title">@t.Title</span>
-                <span class="sub">@t.Subtitle</span>
-            </a>
-        }
-    </div>
     <a class="backup-link" href="backup">💾 Backup & restore</a>
 </div>
+
+@if(profileOpen)
+{
+    <ProfilePanel Profile="profile" OnClose="CloseProfile" OnSaved="ProfileSaved" />
+}
 
 @code {
     record Tracker(string Title, string Subtitle, string Icon, string Link, string Color);
@@ -90,8 +77,6 @@
     private int studyMinutesToday;
     private DailyReminderSettings reminder = new();
     private UserProfileSettings profile = new();
-    private string profileName = "Kaviyasree";
-    private string profileMessage = "";
     private TimeOnly? reminderTime = new(20, 0);
     private string reminderMessage = "";
     private string currentTime = DateTime.Now.ToString("h:mm tt");
@@ -131,7 +116,6 @@
         reminder = await Repository.ReadAsync<DailyReminderSettings>("daily_reminder") ?? new();
         profile = await Repository.ReadAsync<UserProfileSettings>("user_profile") ?? new();
         profile.Name = string.IsNullOrWhiteSpace(profile.Name) ? "Kaviyasree" : profile.Name.Trim();
-        profileName = profile.Name;
         reminderTime = TimeOnly.TryParse(reminder.Time, out var savedTime) ? savedTime : new TimeOnly(20, 0);
         clockTimer = new System.Threading.Timer(_ => _ = InvokeAsync(() =>
         {
@@ -141,20 +125,11 @@
         if (reminder.Enabled) StartReminderChecks();
     }
 
-    private async Task SaveProfile()
-    {
-        var name = profileName.Trim();
-        if (string.IsNullOrWhiteSpace(name))
-        {
-            profileMessage = "Enter a name first.";
-            return;
-        }
-        profile.Name = name;
-        profileName = name;
-        await Repository.WriteAsync("user_profile", profile);
-        profileMessage = $"Got it, {name}! I'll use your name in greetings and log confirmations.";
-    }
-
+    private bool profileOpen;
+    private string Initials => string.Concat(profile.Name.Split(' ',StringSplitOptions.RemoveEmptyEntries).Take(2).Select(s=>char.ToUpperInvariant(s[0])));
+    private void OpenProfile()=>profileOpen=true;
+    private void CloseProfile()=>profileOpen=false;
+    private void ProfileSaved(UserProfileSettings updated){profile=updated;}
     private async Task SaveReminder()
     {
         reminder.Time = reminderTime?.ToString("HH:mm") ?? "20:00";

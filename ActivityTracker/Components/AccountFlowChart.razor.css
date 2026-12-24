@@ -1,0 +1,12 @@
+.flow-legend,.flow-legend span { display:flex; align-items:center; gap:.5rem; }
+.flow-legend { gap:1rem; margin:.5rem 0 1rem; font-size:.85rem; }
+i { display:block; border-radius:6px; }
+.flow-legend i { width:.8rem; height:.8rem; }
+.income { background:#0d9488; }
+.expense { background:#e58b28; }
+.flow-row { padding:.7rem 0; border-bottom:1px solid #e2e8f0; }
+.flow-row:last-child { border:0; }
+.flow-line { display:grid; grid-template-columns:minmax(0,1fr) minmax(5rem,auto); gap:.6rem; align-items:center; margin-top:.35rem; }
+.track { display:block; height:12px; background:#edf1f5; border-radius:6px; overflow:hidden; }
+.track i { height:100%; }
+small { text-align:right; font-variant-numeric:tabular-nums; }

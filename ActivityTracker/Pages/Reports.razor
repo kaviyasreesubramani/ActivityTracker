@@ -33,7 +33,7 @@ else
 
     @if (view == ReportView.Day)
     {
-        <section class="panel"><h2>Plan completion</h2><TrackerChart Title="Daily plan completion" Points="DailyPlanChartPoints" /></section>
+        <section class="panel"><h2>Plan completion</h2><TrackerChart Title="Daily plan completion" Points="DailyPlanChartPoints" ScaleMaximum="100" /></section>
         <h3>Plans</h3>
         @if (dayItems.Count == 0)
         {
@@ -68,7 +68,7 @@ else
     {
         <div class="two-col"><div>
 
-        <TrackerChart Title="Daily completion score" Points="ReportChartPoints" />
+        <TrackerChart Title="Daily completion score" Points="ReportChartPoints" ScaleMaximum="100" />
 
         @if (planStats.Count >= 2)
         {

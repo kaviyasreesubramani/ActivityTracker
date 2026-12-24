@@ -2,10 +2,11 @@
 @implements IAsyncDisposable
 @inject StudyService Store
 @inject TrackerRepository Repository
+@inject IJSRuntime JS
 
 <PageTitle>Study Hub</PageTitle><a class="back" href="">← Home</a><h1>Study Hub</h1>
 <nav class="module-nav"><button class="module-nav-item @(mode==0?"on":"")" @onclick="ShowLog"><span class="nav-icon">📚</span>Add / Log</button><button class="module-nav-item @(mode==1?"on":"")" @onclick="ShowManage"><span class="nav-icon">⚙️</span>Manage</button><button class="module-nav-item @(mode==2?"on":"")" @onclick="ShowReports"><span class="nav-icon">📊</span>Reports</button></nav>
-@if(!string.IsNullOrWhiteSpace(message)){<p class="notice">@message</p>}
+<MessageDialog Message="@message" OnClose="DismissMessage" />
 @if(mode==0)
 {
     <section class="panel"><h2>Study timer</h2>
@@ -22,22 +23,24 @@
 else if(mode==1)
 {
     <section class="panel manage-panel"><div><h2>Study plans</h2><p>Set a target and review progress by day, week or month.</p></div>
-        <div class="create-card"><h3>Create a study plan</h3><label>Subject or plan name</label><input @bind="newPlanName" placeholder="e.g. Python"/><label>Target duration (minutes)</label><input type="number" min="1" @bind="newPlanMinutes"/><label>Target frequency</label><select @bind="newPlanFrequency"><option value="Daily">Daily</option><option value="Weekly">Weekly</option><option value="Monthly">Monthly</option></select><div class="date-fields"><div><label>Start date</label><input type="date" @bind="newPlanStart"/></div><div><label>End date (optional)</label><input type="date" @bind="newPlanEnd"/></div></div><button class="primary" @onclick="AddPlan">Create plan</button></div>
         @if(editingPlan is not null){<div class="edit-card"><h3>Edit study plan</h3><label>Subject or plan name</label><input @bind="editName"/><label>Target duration (minutes)</label><input type="number" min="1" @bind="editMinutes"/><label>Target frequency</label><select @bind="editFrequency"><option value="Daily">Daily</option><option value="Weekly">Weekly</option><option value="Monthly">Monthly</option></select><div class="date-fields"><div><label>Start date</label><input type="date" @bind="editStart"/></div><div><label>End date</label><input type="date" @bind="editEnd"/></div></div><div class="actions"><button @onclick="CancelEdit">Cancel</button><button class="primary" @onclick="SavePlanEdit">Save changes</button></div></div>}
-        <h3 class="list-heading">Active plans</h3>@foreach(var p in plans.Where(p=>!p.Archived)){<div class="manage-row"><span class="manage-icon">@p.Name[..1].ToUpper()</span><div class="manage-info"><b>@p.Name</b><small>@Duration(p.TargetMinutes) / @p.Frequency · starts @p.StartDate</small></div><div class="manage-actions"><button @onclick="()=>BeginEdit(p)">Edit</button><button class="archive" @onclick="()=>TogglePlan(p)">Archive</button></div></div>}
-        @if(plans.Any(p=>p.Archived)){<h3 class="list-heading">Archived plans</h3>@foreach(var p in plans.Where(p=>p.Archived)){<div class="manage-row"><span class="manage-icon">@p.Name[..1].ToUpper()</span><div class="manage-info"><b>@p.Name <em>Archived</em></b><small>@Duration(p.TargetMinutes) / @p.Frequency</small></div><div class="manage-actions"><button class="restore" @onclick="()=>TogglePlan(p)">Restore</button></div></div>}}
+        <h3 class="list-heading">Active plans</h3>@foreach(var p in plans.Where(p=>!p.Archived)){<div class="manage-row"><span class="manage-icon">@p.Name[..1].ToUpper()</span><div class="manage-info"><b>@p.Name</b><small>@Duration(p.TargetMinutes) / @p.Frequency · starts @p.StartDate</small></div><div class="manage-actions"><button @onclick="()=>BeginEdit(p)">Edit</button><button class="archive" @onclick="()=>TogglePlan(p)">Archive</button><button class="delete-plan" @onclick="()=>DeletePlan(p)">Delete</button></div></div>}
+        @if(plans.Any(p=>p.Archived)){<h3 class="list-heading">Archived plans</h3>@foreach(var p in plans.Where(p=>p.Archived)){<div class="manage-row"><span class="manage-icon">@p.Name[..1].ToUpper()</span><div class="manage-info"><b>@p.Name <em>Archived</em></b><small>@Duration(p.TargetMinutes) / @p.Frequency</small></div><div class="manage-actions"><button class="restore" @onclick="()=>TogglePlan(p)">Restore</button><button class="delete-plan" @onclick="()=>DeletePlan(p)">Delete</button></div></div>}}
+        <div class="create-card"><h3>Create a study plan</h3><label>Subject or plan name</label><input @bind="newPlanName" placeholder="e.g. Python"/><label>Target duration (minutes)</label><input type="number" min="1" @bind="newPlanMinutes"/><label>Target frequency</label><select @bind="newPlanFrequency"><option value="Daily">Daily</option><option value="Weekly">Weekly</option><option value="Monthly">Monthly</option></select><div class="date-fields"><div><label>Start date</label><input type="date" @bind="newPlanStart"/></div><div><label>End date (optional)</label><input type="date" @bind="newPlanEnd"/></div></div><button class="primary" @onclick="AddPlan">Create plan</button></div>
     </section>
 }
 else
 {
     <div class="seg">@foreach(var v in views){<button class="@(view==v?"on":"")" @onclick="()=>SetView(v)">@v</button>}</div><PeriodNavigator Label="@periodLabel" NextDisabled="@(periodEnd>=today)" OnShift="Shift"/>
-    <div class="stats"><div class="panel"><small>Study time</small><b>@Duration(periodSessions.Sum(s=>s.DurationMinutes))</b></div><div class="panel"><small>Target completion</small><b>@TargetPercent%</b></div><div class="panel"><small>Study days</small><b>@periodSessions.Select(s=>DateOnly.FromDateTime(s.StartedAt)).Distinct().Count()</b></div></div>
     <section class="panel"><h2>Study time by day</h2><p>Minutes studied in each day or month of this period.</p><TrackerChart Title="Study time trend" Points="StudyTrendChart" /></section>
+    <div class="stats"><div class="panel"><small>Study time</small><b>@Duration(periodSessions.Sum(s=>s.DurationMinutes))</b></div><div class="panel"><small>Target completion</small><b>@TargetPercent%</b></div><div class="panel"><small>Study days</small><b>@periodSessions.Select(s=>DateOnly.FromDateTime(s.StartedAt)).Distinct().Count()</b></div></div>
     <section class="panel"><h2>Study time by subject</h2><TrackerChart Title="Study time by subject" Points="SubjectChart" /></section>
     <section class="panel"><h2>Consistency</h2><p>Current streak: <b>@CurrentStreak</b> day(s)</p>@if(BestDay is DateOnly best){<p>Best study day: <b>@best.ToString("d MMM yyyy") · @Duration((int)sessions.Where(s=>DateOnly.FromDateTime(s.StartedAt)==best).Sum(s=>s.DurationMinutes))</b></p>}<p>Overall sessions recorded: @sessions.Count</p></section>
 }
 
 @code {
+    private void DismissMessage()=>message="";
+
     private readonly string[] views={"Day","Week","Month","Year"};private readonly DateOnly today=DateOnly.FromDateTime(DateTime.Today);
     private List<StudyPlan> plans=new();private List<StudySession> sessions=new();private int mode,preset=30,customMinutes=25,manualMinutes=30,newPlanMinutes=120,editMinutes=120;private Guid selectedPlanId,manualPlanId;private string profileName="Kaviyasree",message="",view="Month",newPlanName="",newPlanFrequency="Daily",manualNote="",editName="",editFrequency="Daily";private DateTime manualStartedAt=DateTime.Now;private DateOnly newPlanStart=DateOnly.FromDateTime(DateTime.Today),editStart=DateOnly.FromDateTime(DateTime.Today);private DateOnly? newPlanEnd=null,editEnd=null;private DateOnly anchor=DateOnly.FromDateTime(DateTime.Today),periodStart,periodEnd;private StudyPlan? editingPlan;
     private StudyTimerState timer=new();private PeriodicTimer? ticker;private CancellationTokenSource? tickCts;
@@ -58,6 +61,20 @@ else
     private void BeginEdit(StudyPlan p){editingPlan=p;editName=p.Name;editMinutes=p.TargetMinutes;editFrequency=p.Frequency.ToString();editStart=p.StartDate;editEnd=p.EndDate;}
     private async Task SavePlanEdit(){if(editingPlan is null||string.IsNullOrWhiteSpace(editName)||editMinutes<1){message="Enter a plan name and positive target.";return;}if(editEnd is DateOnly end&&end<editStart){message="End date cannot be before start date.";return;}editingPlan.Name=editName.Trim();editingPlan.TargetMinutes=editMinutes;editingPlan.Frequency=Enum.Parse<StudyTargetFrequency>(editFrequency);editingPlan.StartDate=editStart;editingPlan.EndDate=editEnd;await Store.SavePlanAsync(editingPlan);editingPlan=null;plans=await Store.PlansAsync();SetSelectedPlans();message="Study plan updated.";}
     private void CancelEdit()=>editingPlan=null;private async Task TogglePlan(StudyPlan p){p.Archived=!p.Archived;await Store.SavePlanAsync(p);plans=await Store.PlansAsync();SetSelectedPlans();}
+    private async Task DeletePlan(StudyPlan plan)
+    {
+        if(timer.PlanId==plan.Id&&(timer.Running||timer.ElapsedBeforeStartSeconds>0))
+        {
+            message="Stop and save your current timer before deleting this plan.";
+            return;
+        }
+        if(!await JS.InvokeAsync<bool>("confirm",$"Delete {plan.Name}? Past study sessions will stay in reports."))return;
+        await Store.DeletePlanAsync(plan.Id);
+        if(editingPlan?.Id==plan.Id)editingPlan=null;
+        plans=await Store.PlansAsync();
+        selectedPlanId=Guid.Empty;manualPlanId=Guid.Empty;SetSelectedPlans();
+        message="Study plan deleted. Past sessions are kept.";
+    }
     private async Task ReloadSessions()=>sessions=await Store.SessionsAsync();private void ShowLog()=>mode=0;private void ShowManage()=>mode=1;private void ShowReports()=>mode=2;
     private void SetView(string v){view=v;Recalc();}private void Shift(int d){anchor=view switch{"Day"=>anchor.AddDays(d),"Week"=>anchor.AddDays(7*d),"Month"=>anchor.AddMonths(d),_=>anchor.AddYears(d)};if(anchor>today)anchor=today;Recalc();}
     private void Recalc(){(periodStart,periodEnd)=StudyService.Period(anchor,view);if(periodEnd>today)periodEnd=today;}private IEnumerable<StudySession> periodSessions=>sessions.Where(s=>DateOnly.FromDateTime(s.StartedAt)>=periodStart&&DateOnly.FromDateTime(s.StartedAt)<=periodEnd);

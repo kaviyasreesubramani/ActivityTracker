@@ -2,3 +2,18 @@
 
 @media(max-width:520px){.row{flex-wrap:wrap;align-items:flex-start}.row>span{flex:1 1 100%;min-width:0}.row>button{margin-left:auto}.manage-row{align-items:start}.manage-actions button{min-height:42px}}
 @media(max-width:600px){h1{font-size:1.5rem;margin:.35rem 0 .7rem}.panel{padding:.8rem;border-radius:14px}.panel h2{font-size:1rem}label{font-size:.86rem;margin:.5rem 0 .2rem}input,select{min-height:40px;padding:.52rem .6rem;font-size:.92rem}.primary{min-height:42px;padding:.55rem .75rem;font-size:.9rem}.seg button,.manage-tabs button{min-height:40px;font-size:.86rem}.create-card,.edit-card{padding:.75rem;margin:.6rem 0 .85rem}.manage-row{gap:.5rem;padding:.6rem 0}.manage-info small{font-size:.76rem}}
+.balance-table-wrap { overflow-x:auto; border:1px solid #cbd5e1; border-radius:14px; background:#fff; }
+.balance-table { display:table; width:100%; border-collapse:collapse; font-size:.9rem; white-space:nowrap; background:#fff; }
+.balance-table th,.balance-table td { padding:.8rem .75rem; border-bottom:1px solid #e2e8f0; text-align:right; font-variant-numeric:tabular-nums; }
+.balance-table th:first-child { text-align:left; }
+.balance-table thead th { color:#536174; font-size:.8rem; background:#f4f6f9; }
+.balance-table tbody tr:last-child :is(th,td) { border-bottom:0; }
+.account-balances { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,155px),1fr)); gap:.65rem; }
+.account-balance { display:flex; flex-direction:column; gap:.2rem; padding:.8rem; border:1px solid #dbe3ff; border-radius:12px; background:#f3f5ff; overflow-wrap:anywhere; }
+.account-balance:nth-child(3n+2) { background:#ecfdf5; border-color:#a7f3d0; }
+.account-balance:nth-child(3n+3) { background:#fffbeb; border-color:#fde68a; }
+.account-balance span { color:#536174; font-size:.86rem; }
+.negative { color:#b91c1c; }
+.delete-account { color:#b91c1c; border:1px solid #fecaca; background:#fff7f7; border-radius:10px; padding:.5rem .7rem; }
+.manage-actions { flex-wrap:wrap; }
+.balance-table-wrap { border-color:#60a5fa; }

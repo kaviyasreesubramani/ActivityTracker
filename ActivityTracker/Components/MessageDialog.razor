@@ -1,0 +1,27 @@
+@if(!string.IsNullOrWhiteSpace(Message))
+{
+    <div class="dialog-backdrop">
+        <section class="dialog" role="alertdialog" aria-modal="true" aria-labelledby="message-title" aria-describedby="message-body" @onkeydown="HandleKey">
+            <h2 id="message-title">@Title</h2>
+            <p id="message-body">@Message</p>
+            <button @ref="okay" @onclick="OnClose">Okay</button>
+        </section>
+    </div>
+}
+@code {
+    [Parameter] public string Title { get; set; } = "ActivityTracker";
+    [Parameter] public string Message { get; set; } = "";
+    [Parameter] public EventCallback OnClose { get; set; }
+    private ElementReference okay;
+    private bool wasOpen;
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        var open=!string.IsNullOrWhiteSpace(Message);
+        if(open&&!wasOpen)await okay.FocusAsync();
+        wasOpen=open;
+    }
+    private async Task HandleKey(KeyboardEventArgs e)
+    {
+        if(e.Key=="Escape")await OnClose.InvokeAsync();
+    }
+}

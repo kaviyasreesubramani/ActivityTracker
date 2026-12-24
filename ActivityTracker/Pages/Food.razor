@@ -1,74 +1,203 @@
 @page "/food"
 @inject FoodService Store
 @inject TrackerRepository Repository
+@inject IJSRuntime JS
 
-<PageTitle>Food Diary</PageTitle><a class="back" href="">← Home</a><h1>Food Diary</h1>
-<nav class="module-nav"><button class="module-nav-item @(mode==0?"on":"")" @onclick="ShowLog"><span class="nav-icon">🍽️</span>Add / Log</button><button class="module-nav-item @(mode==1?"on":"")" @onclick="ShowManage"><span class="nav-icon">⚙️</span>Manage</button><button class="module-nav-item @(mode==2?"on":"")" @onclick="ShowReports"><span class="nav-icon">📊</span>Reports</button></nav>
-@if(!string.IsNullOrWhiteSpace(message)){<p class="notice">@message</p>}
+<PageTitle>Food Diary</PageTitle>
+<a class="back" href="">← Home</a>
+<h1>Food Diary</h1>
+<nav class="module-nav">
+    <button class="module-nav-item @(mode==0?"on":"")" @onclick="()=>SetMode(0)"><span class="nav-icon">🍽️</span>Add / Log</button>
+    <button class="module-nav-item @(mode==1?"on":"")" @onclick="()=>SetMode(1)"><span class="nav-icon">⚙️</span>Manage</button>
+    <button class="module-nav-item @(mode==2?"on":"")" @onclick="()=>SetMode(2)"><span class="nav-icon">📊</span>Reports</button>
+</nav>
+<MessageDialog Message="@message" OnClose="DismissMessage" />
 @if(mode==0)
 {
-    <section class="panel"><h2>Quick food log</h2><label>Meal</label><select @bind="meal"><option>Breakfast</option><option>Lunch</option><option>Snack</option><option>Dinner</option></select><label>Food category</label><select @bind="categoryId">@foreach(var c in categories.Where(c=>!c.Archived)){<option value="@c.Id">@c.Name · @c.Health</option>}</select><label>Food name (optional)</label><input placeholder="What did you eat?" @bind="foodName"/><label>Date</label><input type="date" @bind="date"/><button class="primary" @onclick="SaveEntry">Save food log</button></section>
-    <h2>Recent entries</h2>@foreach(var x in entries.OrderByDescending(x=>x.Date).Take(20)){<div class="row"><span><b>@x.Meal</b> · @x.CategoryName<small>@x.Date.ToString("d MMM") @if(!string.IsNullOrWhiteSpace(x.FoodName)){<text>· @x.FoodName</text>}</small></span><b class="score">@((int)x.Health)</b><button @onclick="()=>UseAgain(x)">Use again</button></div>}
+    <section class="panel">
+        <h2>Quick food log</h2>
+        <label>Meal</label><select @bind="meal"><option>Breakfast</option><option>Lunch</option><option>Snack</option><option>Dinner</option></select>
+        <label>Food category</label>
+        <select @bind="categoryId" @bind:after="ResetClassification">
+            @foreach(var c in categories.Where(c=>!c.Archived)){<option value="@c.Id">@c.Name · @HealthLabel(c.Health)</option>}
+        </select>
+        @if(categories.FirstOrDefault(c=>c.Id==categoryId)?.Health==FoodHealth.Okay)
+        {
+            <label>Classify this meal</label><select @bind="mealHealth"><option value="">Choose a type</option>@HealthOptions</select>
+        }
+        @if(!categories.Any(c=>!c.Archived)){<p>Add a category in Manage before logging food.</p>}
+        <label>Food name (optional)</label><input placeholder="What did you eat?" @bind="foodName"/>
+        <label>Date</label><input type="date" @bind="date"/>
+        <button class="primary" @onclick="SaveEntry">Save food log</button>
+    </section>
+    <h2>Recent entries</h2>
+    @foreach(var x in entries.OrderByDescending(x=>x.Date).Take(20))
+    {
+        <div class="row"><span><b>@x.Meal</b> · @x.CategoryName<small>@x.Date.ToString("d MMM") @(string.IsNullOrWhiteSpace(x.FoodName)?"":"· "+x.FoodName)</small></span>
+            <b>@HealthLabel(x.Health)</b><button @onclick="()=>UseAgain(x)">Use again</button></div>
+    }
+    @if(entries.Any(x=>x.Health==FoodHealth.Okay))
+    {
+        <section class="panel"><h2>Older meals to classify</h2><p>Choose a type to include these meals in the healthy share.</p>
+            @foreach(var x in entries.Where(x=>x.Health==FoodHealth.Okay).OrderByDescending(x=>x.Date))
+            {
+                <div class="row"><span>@x.CategoryName · @x.Date.ToString("d MMM yyyy")</span>
+                    <button @onclick="()=>Classify(x,FoodHealth.Healthy)">Healthy</button>
+                    <button @onclick="()=>Classify(x,FoodHealth.Unhealthy)">Unhealthy</button></div>
+            }
+        </section>
+    }
 }
 else if(mode==1)
 {
-    <section class="panel manage-panel"><div><h2>Food categories</h2><p>Set a score for each category. Archived categories stay visible in reports.</p></div>
-        <div class="create-card"><h3>Add a food category</h3><label>Category name</label><input placeholder="e.g. Home-cooked meals" @bind="newName"/><label>Health score</label><select @bind="newHealth"><option value="0">Unhealthy · 0</option><option value="50">Okay · 50</option><option value="100">Healthy · 100</option></select><details><summary>Report labels (optional)</summary><div class="appearance"><label><input type="checkbox" @bind="newJunk"/> Count as junk food</label><label><input type="checkbox" @bind="newProduce"/> Count as fruit / vegetable</label></div></details><button class="primary" @onclick="AddCategory">Add category</button></div>
-        @if(editCategory is not null){<div class="edit-card"><h3>Edit category</h3><label>Name</label><input @bind="editName"/><label>Health score</label><select @bind="editHealth"><option value="0">Unhealthy · 0</option><option value="50">Okay · 50</option><option value="100">Healthy · 100</option></select><label><input type="checkbox" @bind="editJunk"/> Count as junk food</label><label><input type="checkbox" @bind="editProduce"/> Count as fruit / vegetable</label><div class="actions"><button @onclick="CancelEdit">Cancel</button><button class="primary" @onclick="SaveEdit">Save changes</button></div></div>}
-        <h3 class="list-heading">Active categories</h3>@foreach(var c in categories.Where(c=>!c.Archived)){<div class="manage-row"><span class="manage-icon">@c.Name[..1].ToUpper()</span><div class="manage-info"><b>@c.Name</b><small>@c.Health · score @((int)c.Health) · @(c.IsJunk?"Junk food":"Regular")@(c.IsFruitOrVegetable?" · Fruit / veg":"")</small></div><div class="manage-actions"><button @onclick="()=>BeginEdit(c)">Edit</button><button class="archive" @onclick="()=>ToggleCategory(c)">Archive</button></div></div>}
-        @if(categories.Any(c=>c.Archived)){<h3 class="list-heading">Archived categories</h3>@foreach(var c in categories.Where(c=>c.Archived)){<div class="manage-row"><span class="manage-icon">@c.Name[..1].ToUpper()</span><div class="manage-info"><b>@c.Name <em>Archived</em></b><small>@c.Health · score @((int)c.Health)</small></div><div class="manage-actions"><button @onclick="()=>ToggleCategory(c)">Restore</button></div></div>}}
+    <section class="panel manage-panel">
+        <h2>Food categories</h2>
+        <p>Edit a category or delete it. Past food entries keep their original details.</p>
+        @foreach(var c in categories)
+        {
+            <div class="manage-row">
+                <span class="manage-icon">@(string.IsNullOrWhiteSpace(c.Name)?"F":c.Name[..1].ToUpper())</span>
+                <div class="manage-info"><b>@c.Name</b><small>@HealthLabel(c.Health) @(c.Archived?"· Archived":"") @(c.IsJunk?"· Junk food":"") @(c.IsFruitOrVegetable?"· Fruit / veg":"")</small></div>
+                <div class="manage-actions">
+                    <button @onclick="()=>BeginEdit(c)">Edit</button>
+                    @if(c.Archived){<button class="restore" @onclick="()=>Restore(c)">Restore</button>}
+                    <button class="archive" @onclick="()=>DeleteCategory(c)">Delete</button>
+                </div>
+            </div>
+        }
+        @if(editCategory is not null)
+        {
+            <div class="edit-card"><h3>Edit category</h3>
+                <label>Name</label><input @bind="editName"/>
+                <label>Food type</label><select @bind="editHealth"><option value="">Choose a type</option>@HealthOptions</select>
+                <label><input type="checkbox" @bind="editJunk"/> Count as junk food</label>
+                <label><input type="checkbox" @bind="editProduce"/> Count as fruit / vegetable</label>
+                <div class="actions"><button @onclick="CancelEdit">Cancel</button><button class="primary" @onclick="SaveEdit">Save changes</button></div>
+            </div>
+        }
+        <div class="create-card"><h3>Add a food category</h3>
+            <label>Category name</label><input placeholder="e.g. Home-cooked meals" @bind="newName"/>
+            <label>Food type</label><select @bind="newHealth">@HealthOptions</select>
+            <label><input type="checkbox" @bind="newJunk"/> Count as junk food</label>
+            <label><input type="checkbox" @bind="newProduce"/> Count as fruit / vegetable</label>
+            <button class="primary" @onclick="AddCategory">Add category</button>
+        </div>
     </section>
 }
 else
 {
-    <div class="seg">@foreach(var v in views){<button class="@(view==v?"on":"")" @onclick="()=>SetView(v)">@v</button>}</div><PeriodNavigator Label="@periodLabel" NextDisabled="@(periodEnd>=today)" OnShift="Shift"/>
-    <div class="stats"><div class="panel"><small>Average food score</small><b>@AverageScore</b></div><div class="panel"><small>Junk food entries</small><b>@periodRows.Count(x=>x.IsJunk)</b></div><div class="panel"><small>Fruit & veg entries</small><b>@periodRows.Count(x=>x.IsFruitOrVegetable)</b></div></div>
-    <section class="panel"><h2>Meal health mix</h2><p>See how your logged meals split across your food health categories.</p><TrackerChart Title="Meal health mix" Type="pie" CenterLabel="meals" Points="FoodHealthChart" /><p>Current days without junk food: <b>@JunkFreeStreak</b></p></section>
-    <section class="panel"><h2>Daily food score</h2><p>Average health score for each day in this period.</p><TrackerChart Title="Daily food score" Points="FoodTrendChart" /></section>
-    <section class="panel"><h2>Food by category</h2><TrackerChart Title="Meals by category" Points="FoodCategoryChart" /></section>
+    <div class="seg">@foreach(var v in views){<button class="@(view==v?"on":"")" @onclick="()=>SetView(v)">@v</button>}</div>
+    <PeriodNavigator Label="@periodLabel" NextDisabled="@(periodEnd>=today)" OnShift="Shift"/>
+    <section class="panel">
+        <h2>Meal mix</h2><p>Each logged meal counts once in its selected food type.</p>
+        <TrackerChart Title="Meal health mix" Type="pie" CenterLabel="meals" Points="FoodHealthChart"/>
+    </section>
+    <div class="stats">
+        <div class="panel"><small>Healthy meals</small><b>@periodRows.Count(x=>x.Health==FoodHealth.Healthy) / @periodRows.Count(x=>x.Health!=FoodHealth.Okay)</b></div>
+        <div class="panel"><small>Healthy share</small><b>@(periodRows.Any(x=>x.Health!=FoodHealth.Okay)?FoodService.HealthyShare(periodRows)+"%":"—")</b></div>
+        <div class="panel"><small>Fruit & veg entries</small><b>@periodRows.Count(x=>x.IsFruitOrVegetable)</b></div>
+    </div>
+    <section class="panel"><h2>Healthy meals over time</h2><p>Percentage of classified meals marked healthy. Older unclassified meals are excluded.</p>
+        <TrackerChart Title="Healthy meal share" Points="FoodTrendChart" ScaleMaximum="100"/>
+    </section>
+    <section class="panel"><h2>Food by category</h2><TrackerChart Title="Meals by category" Points="FoodCategoryChart"/></section>
 }
 
-@code{
-    private readonly string[] views={"Day","Week","Month","Year"};private readonly DateOnly today=DateOnly.FromDateTime(DateTime.Today);
-    private List<FoodCategory> categories=new();private List<FoodEntry> entries=new();private int mode;private string profileName="Kaviyasree",message="",meal="Breakfast",foodName="",view="Month",newName="",editName="";private Guid categoryId;private DateOnly date=DateOnly.FromDateTime(DateTime.Today),anchor=DateOnly.FromDateTime(DateTime.Today),periodStart,periodEnd;private FoodHealth newHealth=FoodHealth.Healthy,editHealth;private bool newJunk,newProduce,editJunk,editProduce;private FoodCategory? editCategory;
-    protected override async Task OnInitializedAsync(){var profile=await Repository.ReadAsync<UserProfileSettings>("user_profile");if(!string.IsNullOrWhiteSpace(profile?.Name))profileName=profile.Name.Trim();await Store.EnsureDefaultsAsync();await Reload();Recalc();}
-    private async Task Reload(){categories=await Store.CategoriesAsync();entries=await Store.EntriesAsync();if(categories.Any(c=>!c.Archived)&&!categories.Any(c=>c.Id==categoryId&&!c.Archived))categoryId=categories.First(c=>!c.Archived).Id;}
-    private async Task SaveEntry(){var c=categories.FirstOrDefault(x=>x.Id==categoryId&&!x.Archived);if(c is null){message="Add or choose an active category.";return;}await Store.SaveEntryAsync(new(){CategoryId=c.Id,CategoryName=c.Name,Health=c.Health,IsJunk=c.IsJunk,IsFruitOrVegetable=c.IsFruitOrVegetable,Meal=meal,FoodName=foodName.Trim(),Date=date});foodName="";await Reload();message=$"Food logged, {profileName}!";}
-    private void UseAgain(FoodEntry entry){meal=entry.Meal;foodName=entry.FoodName;date=DateOnly.FromDateTime(DateTime.Today);categoryId=categories.FirstOrDefault(c=>c.Id==entry.CategoryId&&!c.Archived)?.Id??categories.FirstOrDefault(c=>!c.Archived)?.Id??Guid.Empty;message="Loaded the previous food entry. Review it, then save.";}
-    private async Task AddCategory(){if(string.IsNullOrWhiteSpace(newName))return;await Store.SaveCategoryAsync(new(){Name=newName.Trim(),Health=newHealth,IsJunk=newJunk,IsFruitOrVegetable=newProduce});newName="";newJunk=false;newProduce=false;await Reload();}
-    private void BeginEdit(FoodCategory c){editCategory=c;editName=c.Name;editHealth=c.Health;editJunk=c.IsJunk;editProduce=c.IsFruitOrVegetable;}
-    private async Task SaveEdit(){if(editCategory is null||string.IsNullOrWhiteSpace(editName)){message="Enter a category name.";return;}editCategory.Name=editName.Trim();editCategory.Health=editHealth;editCategory.IsJunk=editJunk;editCategory.IsFruitOrVegetable=editProduce;await Store.SaveCategoryAsync(editCategory);editCategory=null;await Reload();message="Category updated.";}
-    private void CancelEdit()=>editCategory=null;private async Task ToggleCategory(FoodCategory c){c.Archived=!c.Archived;await Store.SaveCategoryAsync(c);await Reload();}
-    private void ShowLog()=>mode=0;private void ShowManage()=>mode=1;private void ShowReports()=>mode=2;private void SetView(string v){view=v;Recalc();}private void Shift(int d){anchor=view switch{"Day"=>anchor.AddDays(d),"Week"=>anchor.AddDays(7*d),"Month"=>anchor.AddMonths(d),_=>anchor.AddYears(d)};if(anchor>today)anchor=today;Recalc();}
+@code {
+    private void DismissMessage()=>message="";
+
+    private readonly string[] views={"Day","Week","Month","Year"};
+    private readonly DateOnly today=DateOnly.FromDateTime(DateTime.Today);
+    private List<FoodCategory> categories=new();
+    private List<FoodEntry> entries=new();
+    private int mode;
+    private string profileName="Kaviyasree",message="",meal="Breakfast",foodName="",view="Month",newName="",editName="";
+    private Guid categoryId;
+    private DateOnly date=DateOnly.FromDateTime(DateTime.Today),anchor=DateOnly.FromDateTime(DateTime.Today),periodStart,periodEnd;
+    private FoodHealth newHealth=FoodHealth.Healthy;
+    private FoodHealth? editHealth,mealHealth;
+    private bool newJunk,newProduce,editJunk,editProduce;
+    private FoodCategory? editCategory;
+    private RenderFragment HealthOptions => @<text><option value="Healthy">Healthy</option><option value="Unhealthy">Unhealthy</option></text>;
+    private static string HealthLabel(FoodHealth health)=>health==FoodHealth.Okay?"Older unclassified":health.ToString();
+    private void ResetClassification()=>mealHealth=null;
+    private async Task Classify(FoodEntry x,FoodHealth health)
+    {
+        await Store.ClassifyEntryAsync(x.Id,health);await Reload();message="Meal classification saved.";
+    }
+
+    protected override async Task OnInitializedAsync()
+    {
+        var profile=await Repository.ReadAsync<UserProfileSettings>("user_profile");
+        if(!string.IsNullOrWhiteSpace(profile?.Name))profileName=profile.Name.Trim();
+        await Store.EnsureDefaultsAsync();await Reload();Recalc();
+    }
+    private async Task Reload()
+    {
+        categories=await Store.CategoriesAsync();entries=await Store.EntriesAsync();
+        if(!categories.Any(c=>c.Id==categoryId&&!c.Archived))categoryId=categories.FirstOrDefault(c=>!c.Archived)?.Id??Guid.Empty;
+    }
+    private async Task SaveEntry()
+    {
+        var c=categories.FirstOrDefault(x=>x.Id==categoryId&&!x.Archived);
+        if(c is null){message="Add or choose an active category.";return;}
+        if(c.Health==FoodHealth.Okay&&mealHealth is not (FoodHealth.Healthy or FoodHealth.Unhealthy)){message="Choose healthy or unhealthy for this meal.";return;}
+        await Store.SaveEntryAsync(new(){CategoryId=c.Id,CategoryName=c.Name,Health=c.Health==FoodHealth.Okay?mealHealth!.Value:c.Health,IsJunk=c.IsJunk,IsFruitOrVegetable=c.IsFruitOrVegetable,Meal=meal,FoodName=foodName.Trim(),Date=date});
+        foodName="";await Reload();message=$"Food logged, {profileName}!";
+    }
+    private void UseAgain(FoodEntry entry)
+    {
+        meal=entry.Meal;foodName=entry.FoodName;date=today;
+        categoryId=categories.FirstOrDefault(c=>c.Id==entry.CategoryId&&!c.Archived)?.Id??categories.FirstOrDefault(c=>!c.Archived)?.Id??Guid.Empty;
+        mealHealth=null;
+        message="Review the details, then save.";
+    }
+    private async Task AddCategory()
+    {
+        if(string.IsNullOrWhiteSpace(newName)){message="Enter a category name.";return;}
+        await Store.SaveCategoryAsync(new(){Name=newName.Trim(),Health=newHealth,IsJunk=newJunk,IsFruitOrVegetable=newProduce});
+        newName="";newJunk=false;newProduce=false;await Reload();message="Category added.";
+    }
+    private void BeginEdit(FoodCategory c){editCategory=c;editName=c.Name;editHealth=c.Health==FoodHealth.Okay?null:c.Health;editJunk=c.IsJunk;editProduce=c.IsFruitOrVegetable;message="";}
+    private async Task SaveEdit()
+    {
+        if(editCategory is null||string.IsNullOrWhiteSpace(editName)){message="Enter a category name.";return;}
+        if(editHealth is not (FoodHealth.Healthy or FoodHealth.Unhealthy)){message="Choose healthy or unhealthy.";return;}
+        editCategory.Name=editName.Trim();editCategory.Health=editHealth.Value;editCategory.IsJunk=editJunk;editCategory.IsFruitOrVegetable=editProduce;
+        await Store.SaveCategoryAsync(editCategory);editCategory=null;await Reload();message="Category updated.";
+    }
+    private void CancelEdit()=>editCategory=null;
+    private async Task DeleteCategory(FoodCategory c)
+    {
+        if(!await JS.InvokeAsync<bool>("confirm",$"Delete {c.Name}? Past food entries will be kept."))return;
+        await Store.DeleteCategoryAsync(c.Id);if(editCategory?.Id==c.Id)editCategory=null;
+        await Reload();message="Category deleted. Past entries are unchanged.";
+    }
+    private async Task Restore(FoodCategory c){c.Archived=false;await Store.SaveCategoryAsync(c);await Reload();message="Category restored.";}
+    private void SetMode(int m){mode=m;message="";editCategory=null;}
+    private void SetView(string v){view=v;Recalc();}
+    private void Shift(int d){anchor=view switch{"Day"=>anchor.AddDays(d),"Week"=>anchor.AddDays(7*d),"Month"=>anchor.AddMonths(d),_=>anchor.AddYears(d)};if(anchor>today)anchor=today;Recalc();}
     private void Recalc(){(periodStart,periodEnd)=StudyService.Period(anchor,view);if(periodEnd>today)periodEnd=today;}
     private IEnumerable<FoodEntry> periodRows=>entries.Where(x=>x.Date>=periodStart&&x.Date<=periodEnd);
-    private int AverageScore{get{var scores=periodRows.GroupBy(x=>x.Date).Select(g=>FoodService.Score(g)).ToList();return scores.Count==0?0:(int)Math.Round(scores.Average());}}
     private IReadOnlyList<TrackerChartPoint> FoodHealthChart=>new TrackerChartPoint[]
     {
         new("Healthy",periodRows.Count(x=>x.Health==FoodHealth.Healthy),$"{periodRows.Count(x=>x.Health==FoodHealth.Healthy)} meals","#10b981"),
-        new("Okay",periodRows.Count(x=>x.Health==FoodHealth.Okay),$"{periodRows.Count(x=>x.Health==FoodHealth.Okay)} meals","#f59e0b"),
+        new("Older unclassified",periodRows.Count(x=>x.Health==FoodHealth.Okay),$"{periodRows.Count(x=>x.Health==FoodHealth.Okay)} meals","#9ca3af"),
         new("Unhealthy",periodRows.Count(x=>x.Health==FoodHealth.Unhealthy),$"{periodRows.Count(x=>x.Health==FoodHealth.Unhealthy)} meals","#ef4444")
     };
     private IReadOnlyList<TrackerChartPoint> FoodTrendChart
     {
         get
         {
-            if(!periodRows.Any())return Array.Empty<TrackerChartPoint>();
-            if(view=="Year")return periodRows.GroupBy(x=>x.Date.Month).OrderBy(g=>g.Key).Select(g=>
-            {
-                var daily=g.GroupBy(x=>x.Date).Select(day=>FoodService.Score(day)).ToList();
-                var score=(int)Math.Round(daily.Average());
-                return new TrackerChartPoint(new DateOnly(periodStart.Year,g.Key,1).ToString("MMM"),score,$"{score}%","#10b981");
-            }).ToList();
-            return periodRows.GroupBy(x=>x.Date).OrderBy(g=>g.Key).Select(g=>
-            {
-                var score=FoodService.Score(g);
-                return new TrackerChartPoint(view=="Day"?g.Key.ToString("d MMM"):g.Key.ToString("d"),score,$"{score}%","#10b981");
-            }).ToList();
+            var classified=periodRows.Where(x=>x.Health!=FoodHealth.Okay);
+            if(view=="Year")return classified.GroupBy(x=>x.Date.Month).OrderBy(g=>g.Key).Select(g=>Point(new DateOnly(periodStart.Year,g.Key,1).ToString("MMM"),g)).ToList();
+            return classified.GroupBy(x=>x.Date).OrderBy(g=>g.Key).Select(g=>Point(g.Key.ToString("d MMM"),g)).ToList();
         }
     }
-    private IReadOnlyList<TrackerChartPoint> FoodCategoryChart=>periodRows.GroupBy(x=>x.CategoryName).OrderByDescending(g=>g.Count()).Select((g,index)=>new TrackerChartPoint(CategoryLabel(g.Key),g.Count(),$"{g.Count()} meals",new[]{"#6366f1","#06b6d4","#ec4899","#8b5cf6"}[index%4])).ToList();
-    private int JunkFreeStreak{get{var logged=entries.Where(x=>x.Date<=today).GroupBy(x=>x.Date).ToDictionary(g=>g.Key,g=>g.Any(x=>x.IsJunk));var day=today;if(!logged.ContainsKey(day))day=day.AddDays(-1);var count=0;while(logged.TryGetValue(day,out var junk)&&!junk){count++;day=day.AddDays(-1);}return count;}}
-    private string CategoryLabel(string name)=>categories.Any(c=>c.Name==name&&c.Archived)?$"{name} (archived)":name;
+    private static TrackerChartPoint Point(string label,IEnumerable<FoodEntry> rows)
+    {
+        var share=FoodService.HealthyShare(rows);return new(label,share,$"{share}%","#10b981");
+    }
+    private IReadOnlyList<TrackerChartPoint> FoodCategoryChart=>periodRows.GroupBy(x=>x.CategoryName).OrderByDescending(g=>g.Count()).Select(g=>new TrackerChartPoint(g.Key,g.Count(),$"{g.Count()} meals","#6366f1")).ToList();
     private string periodLabel=>view switch{"Day"=>anchor.ToString("ddd, d MMM yyyy"),"Week"=>$"{periodStart:d MMM} – {periodEnd:d MMM yyyy}","Month"=>periodStart.ToString("MMMM yyyy"),_=>periodStart.Year.ToString()};
 }

@@ -15,5 +15,6 @@ builder.Services.AddScoped<TrackerRepository>();
 builder.Services.AddScoped<ExpenseService>();
 builder.Services.AddScoped<FoodService>();
 builder.Services.AddScoped<StudyService>();
+builder.Services.AddScoped<WeeklyReportService>();
 
 await builder.Build().RunAsync();
