@@ -36,6 +36,6 @@ public class ExpenseService(TrackerRepository store)
     }
     public async Task SaveCategoryAsync(MoneyCategory category) { var xs = await CategoriesAsync(); var i = xs.FindIndex(x => x.Id == category.Id); if (i < 0) xs.Add(category); else xs[i] = category; await store.WriteAsync(CategoriesKey, xs); }
     public async Task DeleteCategoryAsync(Guid id) { var xs = await CategoriesAsync(); xs.RemoveAll(x => x.Id == id); await store.WriteAsync(CategoriesKey, xs); }
-    public async Task SaveEntryAsync(MoneyEntry entry) { var xs = await EntriesAsync(); xs.Add(entry); await store.WriteAsync(EntriesKey, xs); }
+    public async Task SaveEntryAsync(MoneyEntry entry) { var xs = await EntriesAsync(); var i=xs.FindIndex(x=>x.Id==entry.Id); if(i<0)xs.Add(entry);else xs[i]=entry; await store.WriteAsync(EntriesKey, xs); }
     public static decimal Balance(MoneyAccount a, IEnumerable<MoneyEntry> entries) => a.OpeningBalance + entries.Where(x => x.AccountId == a.Id && x.Type == MoneyEntryType.Income).Sum(x => x.Amount) - entries.Where(x => x.AccountId == a.Id && x.Type is MoneyEntryType.Expense or MoneyEntryType.Transfer).Sum(x => x.Amount) + entries.Where(x => x.ToAccountId == a.Id && x.Type == MoneyEntryType.Transfer).Sum(x => x.Amount);
 }

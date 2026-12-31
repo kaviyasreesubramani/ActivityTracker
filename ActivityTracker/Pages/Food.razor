@@ -14,27 +14,29 @@
 <MessageDialog Message="@message" OnClose="DismissMessage" />
 @if(mode==0)
 {
-    <section class="panel">
-        <h2>Quick food log</h2>
+    <section class="panel" id="food-log-form">
+        <h2>@(editingLog is null?"Quick food log":"Edit food log")</h2>
         <label>Meal</label><select @bind="meal"><option>Breakfast</option><option>Lunch</option><option>Snack</option><option>Dinner</option></select>
         <label>Food category</label>
         <select @bind="categoryId" @bind:after="ResetClassification">
+            @if(editingLog is not null&&!categories.Any(c=>c.Id==editingLog.CategoryId&&!c.Archived)){<option value="@editingLog.CategoryId">@editingLog.CategoryName (previous)</option>}
             @foreach(var c in categories.Where(c=>!c.Archived)){<option value="@c.Id">@c.Name · @HealthLabel(c.Health)</option>}
         </select>
-        @if(categories.FirstOrDefault(c=>c.Id==categoryId)?.Health==FoodHealth.Okay)
+        @if(editingLog is not null||categories.FirstOrDefault(c=>c.Id==categoryId)?.Health==FoodHealth.Okay)
         {
             <label>Classify this meal</label><select @bind="mealHealth"><option value="">Choose a type</option>@HealthOptions</select>
         }
         @if(!categories.Any(c=>!c.Archived)){<p>Add a category in Manage before logging food.</p>}
         <label>Food name (optional)</label><input placeholder="What did you eat?" @bind="foodName"/>
         <label>Date</label><input type="date" @bind="date"/>
-        <button class="primary" @onclick="SaveEntry">Save food log</button>
+        <button class="primary" @onclick="SaveEntry">@(editingLog is null?"Save food log":"Save changes")</button>
+        @if(editingLog is not null){<button @onclick="CancelLogEdit">Cancel</button>}
     </section>
     <h2>Recent entries</h2>
-    @foreach(var x in entries.OrderByDescending(x=>x.Date).Take(20))
+    @foreach(var x in entries.OrderByDescending(x=>x.Date))
     {
         <div class="row"><span><b>@x.Meal</b> · @x.CategoryName<small>@x.Date.ToString("d MMM") @(string.IsNullOrWhiteSpace(x.FoodName)?"":"· "+x.FoodName)</small></span>
-            <b>@HealthLabel(x.Health)</b><button @onclick="()=>UseAgain(x)">Use again</button></div>
+            <b>@HealthLabel(x.Health)</b><div class="log-actions"><button @onclick="()=>EditLog(x)">Edit</button><button @onclick="()=>UseAgain(x)">Use again</button></div></div>
     }
     @if(entries.Any(x=>x.Health==FoodHealth.Okay))
     {
@@ -120,7 +122,7 @@ else
     private FoodCategory? editCategory;
     private RenderFragment HealthOptions => @<text><option value="Healthy">Healthy</option><option value="Unhealthy">Unhealthy</option></text>;
     private static string HealthLabel(FoodHealth health)=>health==FoodHealth.Okay?"Older unclassified":health.ToString();
-    private void ResetClassification()=>mealHealth=null;
+    private void ResetClassification(){mealHealth=editingLog is null?null:categories.FirstOrDefault(c=>c.Id==categoryId)?.Health;}
     private async Task Classify(FoodEntry x,FoodHealth health)
     {
         await Store.ClassifyEntryAsync(x.Id,health);await Reload();message="Meal classification saved.";
@@ -137,20 +139,38 @@ else
         categories=await Store.CategoriesAsync();entries=await Store.EntriesAsync();
         if(!categories.Any(c=>c.Id==categoryId&&!c.Archived))categoryId=categories.FirstOrDefault(c=>!c.Archived)?.Id??Guid.Empty;
     }
+    private FoodEntry? editingLog;
+    private async Task EditLog(FoodEntry entry)
+    {
+        editingLog=entry;meal=entry.Meal;foodName=entry.FoodName;date=entry.Date;
+        categoryId=entry.CategoryId;mealHealth=entry.Health;
+        await JS.InvokeVoidAsync("scrollToLogForm","food-log-form");
+    }
+    private void CancelLogEdit()
+    {
+        editingLog=null;foodName="";date=today;mealHealth=null;
+        if(!categories.Any(c=>c.Id==categoryId&&!c.Archived))categoryId=categories.FirstOrDefault(c=>!c.Archived)?.Id??Guid.Empty;
+    }
     private async Task SaveEntry()
     {
         var c=categories.FirstOrDefault(x=>x.Id==categoryId&&!x.Archived);
-        if(c is null){message="Add or choose an active category.";return;}
-        if(c.Health==FoodHealth.Okay&&mealHealth is not (FoodHealth.Healthy or FoodHealth.Unhealthy)){message="Choose healthy or unhealthy for this meal.";return;}
-        await Store.SaveEntryAsync(new(){CategoryId=c.Id,CategoryName=c.Name,Health=c.Health==FoodHealth.Okay?mealHealth!.Value:c.Health,IsJunk=c.IsJunk,IsFruitOrVegetable=c.IsFruitOrVegetable,Meal=meal,FoodName=foodName.Trim(),Date=date});
-        foodName="";await Reload();message=$"Food logged, {profileName}!";
+        var old=editingLog is not null&&editingLog.CategoryId==categoryId;
+        if(c is null&&!old){message="Add or choose an active category.";return;}
+        var health=editingLog is not null?mealHealth:c?.Health==FoodHealth.Okay?mealHealth:c?.Health;
+        if(health is not (FoodHealth.Healthy or FoodHealth.Unhealthy)){message="Choose healthy or unhealthy for this meal.";return;}
+        var entry=new FoodEntry{CategoryId=categoryId,CategoryName=c?.Name??editingLog!.CategoryName,Health=health.Value,
+            IsJunk=c?.IsJunk??editingLog!.IsJunk,IsFruitOrVegetable=c?.IsFruitOrVegetable??editingLog!.IsFruitOrVegetable,
+            Meal=meal,FoodName=foodName.Trim(),Date=date};
+        var wasEditing=editingLog is not null;
+        if(wasEditing)entry.Id=editingLog!.Id;
+        await Store.SaveEntryAsync(entry);CancelLogEdit();await Reload();
+        message=wasEditing?"Food log updated.":$"Food logged, {profileName}!";
     }
-    private void UseAgain(FoodEntry entry)
+    private async Task UseAgain(FoodEntry entry)
     {
-        meal=entry.Meal;foodName=entry.FoodName;date=today;
+        editingLog=null;meal=entry.Meal;foodName=entry.FoodName;date=today;
         categoryId=categories.FirstOrDefault(c=>c.Id==entry.CategoryId&&!c.Archived)?.Id??categories.FirstOrDefault(c=>!c.Archived)?.Id??Guid.Empty;
-        mealHealth=null;
-        message="Review the details, then save.";
+        mealHealth=null;message="Review the details, then save.";await JS.InvokeVoidAsync("scrollToLogForm","food-log-form");
     }
     private async Task AddCategory()
     {

@@ -1,0 +1,68 @@
+<div class="backdrop" @onclick="OnClose">
+    <section class="calculator" role="dialog" aria-modal="true" aria-label="Calculator" @onclick:stopPropagation="true" @onkeydown="HandleKey">
+        <header><h2>Calculator</h2><button aria-label="Close calculator" @onclick="OnClose">×</button></header>
+        <output aria-live="polite">@display</output>
+        <div class="keys">
+            @foreach(var key in new[]{"C","⌫","÷","×","7","8","9","−","4","5","6","+","1","2","3","=","0","."})
+            {
+                <button class="@(IsOperator(key)?"operator":"")" @onclick="()=>Press(key)">@key</button>
+            }
+        </div>
+        @if(error is not null){<p role="status">@error</p>}
+        <button class="apply" @onclick="Apply">Use amount</button>
+    </section>
+</div>
+@code {
+    [Parameter] public decimal InitialAmount { get; set; }
+    [Parameter] public EventCallback<decimal> OnApply { get; set; }
+    [Parameter] public EventCallback OnClose { get; set; }
+    private string display="0";
+    private string? operation,error;
+    private decimal accumulator;
+    private bool fresh=true;
+    private static readonly System.Globalization.CultureInfo Culture=System.Globalization.CultureInfo.InvariantCulture;
+    protected override void OnInitialized()=>display=InitialAmount.ToString(Culture);
+    private static bool IsOperator(string key)=>key is "÷" or "×" or "−" or "+" or "=";
+    private decimal Value()=>decimal.TryParse(display,System.Globalization.NumberStyles.Number,Culture,out var n)?n:0;
+    private void Press(string key)
+    {
+        error=null;
+        if(key=="C"){display="0";operation=null;accumulator=0;fresh=true;return;}
+        if(key=="⌫"){display=display.Length>1?display[..^1]:"0";fresh=false;return;}
+        if(IsOperator(key))
+        {
+            if(operation is not null&&!fresh)
+            {
+                if(!Calculate())return;
+            }
+            else if(operation is null)accumulator=Value();
+            operation=key=="="?null:key;fresh=true;return;
+        }
+        if(key==".")
+        {
+            if(fresh){display="0.";fresh=false;}else if(!display.Contains('.'))display+=".";
+            return;
+        }
+        if(fresh||display=="0"){display=key;fresh=false;}
+        else if(display.Length<24)display+=key;
+    }
+    private bool Calculate()
+    {
+        try
+        {
+            var right=Value();
+            if(operation=="÷"&&right==0){error="Cannot divide by zero.";operation=null;fresh=true;return false;}
+            accumulator=operation switch{"+"=>accumulator+right,"−"=>accumulator-right,"×"=>accumulator*right,"÷"=>accumulator/right,_=>right};
+            display=accumulator.ToString("0.############################",Culture);return true;
+        }
+        catch(OverflowException){error="The number is too large.";operation=null;fresh=true;return false;}
+    }
+    private async Task Apply()
+    {
+        if(operation is not null&&!fresh&&!Calculate())return;
+        var value=decimal.Round(Value(),2);
+        if(value<=0){error="Enter an amount greater than zero.";return;}
+        await OnApply.InvokeAsync(value);
+    }
+    private async Task HandleKey(KeyboardEventArgs e){if(e.Key=="Escape")await OnClose.InvokeAsync();}
+}

@@ -268,3 +268,4 @@ body { color: var(--tracker-ink); background: #f4f6fb; }
 @media(max-width:600px){.app-shell .mobile-tracker-shortcuts a:nth-child(1){border-color:#c7d2fe}.app-shell .mobile-tracker-shortcuts a:nth-child(2){border-color:#fde68a}.app-shell .mobile-tracker-shortcuts a:nth-child(3){border-color:#a7f3d0}.app-shell .mobile-tracker-shortcuts a:nth-child(4){border-color:#fbcfe8}}
 
 @media(max-width:899.98px){body:not(:has(.tracker-nav)) .app-shell{padding-bottom:1.25rem}}
+.app-shell:has(.home) { padding-block:clamp(.75rem,2vh,1.5rem); }

@@ -19,18 +19,22 @@
         </div>
         @if(!accounts.Any(a=>!a.Archived)){<p>No active accounts. Add one in Manage.</p>}
     </section>
-    <section class="panel"><h2>Record transaction</h2>
+    <section class="panel" id="expense-log-form"><h2>@(editingEntry is null?"Record transaction":"Edit transaction")</h2>
         @if(!accounts.Any(a=>!a.Archived)){<p>Add an account before recording a transaction. <button @onclick="ShowManage">Manage accounts</button></p>}
         <label>Type</label><select @bind="type" @bind:after="OnTypeChanged"><option value="Expense">Expense</option><option value="Income">Income</option><option value="Transfer">Transfer</option></select>
-        <label>Amount (₹)</label><input type="number" min="0.01" step="0.01" @bind="amount" />
-        @if(type!=MoneyEntryType.Transfer){<label>Category</label><select @bind="categoryId">@foreach(var c in categories.Where(c=>!c.Archived&&c.Type==type)){<option value="@c.Id">@c.Icon @c.Name</option>}</select>}
-        <label>@(type==MoneyEntryType.Transfer?"From account":"Account")</label><select @bind="accountId">@foreach(var a in accounts.Where(a=>!a.Archived)){<option value="@a.Id">@a.Name</option>}</select>
-        @if(type==MoneyEntryType.Transfer){<label>To account</label><select @bind="toAccountId">@foreach(var a in accounts.Where(a=>!a.Archived&&a.Id!=accountId)){<option value="@a.Id">@a.Name</option>}</select>}
+        <label>Amount (₹)</label><div class="amount-input"><input aria-label="Amount in rupees" type="number" min="0.01" step="0.01" @bind="amount" /><button type="button" class="calculator-button" aria-label="Open calculator" title="Calculator" @onclick="()=>calculatorOpen=true"><svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><rect x="5" y="2" width="14" height="20" rx="2"/><path d="M8 6h8v4H8zM8 14h2m3 0h3m-8 4h2m3 0h3"/></svg></button></div>
+        @if(type!=MoneyEntryType.Transfer){<label>Category</label><select @bind="categoryId">
+            @if(editingEntry is not null&&editingEntry.Type==type&&!categories.Any(c=>c.Id==editingEntry.CategoryId&&!c.Archived)){<option value="@(editingEntry.CategoryId??Guid.Empty)">@editingEntry.CategoryName (previous)</option>}
+            @foreach(var c in categories.Where(c=>!c.Archived&&c.Type==type)){<option value="@c.Id">@c.Icon @c.Name</option>}</select>}
+        <label>@(type==MoneyEntryType.Transfer?"From account":"Account")</label><select @bind="accountId">@foreach(var a in accounts.Where(a=>!a.Archived||a.Id==editingEntry?.AccountId)){<option value="@a.Id">@a.Name @(a.Archived?"(archived)":"")</option>}</select>
+        @if(type==MoneyEntryType.Transfer){<label>To account</label><select @bind="toAccountId">@foreach(var a in accounts.Where(a=>(!a.Archived||a.Id==editingEntry?.ToAccountId)&&a.Id!=accountId)){<option value="@a.Id">@a.Name</option>}</select>}
         <label>Date</label><input type="date" @bind="date" /><label>Note</label><input @bind="note" maxlength="160" />
-        <button class="primary" @onclick="SaveEntry">Save transaction</button>
+        <button class="primary" @onclick="SaveEntry">@(editingEntry is null?"Save transaction":"Save changes")</button>
+        @if(editingEntry is not null){<button class="cancel-log" @onclick="CancelLogEdit">Cancel</button>}
     </section>
+    @if(calculatorOpen){<CalculatorDialog InitialAmount="amount" OnApply="ApplyCalculator" OnClose="()=>calculatorOpen=false" />}
     <h2>Recent transactions</h2>
-    @foreach(var x in entries.AsEnumerable().Reverse().OrderByDescending(x=>x.Date).Take(15)){<div class="row"><span>@x.Date.ToString("d MMM") · @x.CategoryName<small>@AccountName(x.AccountId)@(x.ToAccountId is Guid id?" → "+AccountName(id):"") @x.Note</small><small>Balance after: @AccountName(x.AccountId) @Money(BalanceAfter(x,x.AccountId)) @if(x.ToAccountId is Guid to){<text> · @AccountName(to) @Money(BalanceAfter(x,to))</text>}</small></span><b>@(x.Type==MoneyEntryType.Expense?"−":x.Type==MoneyEntryType.Income?"+":"↔")@Money(x.Amount)</b><button @onclick="()=>UseAgain(x)">Use again</button></div>}
+    @foreach(var x in entries.AsEnumerable().Reverse().OrderByDescending(x=>x.Date)){<div class="row"><span>@x.Date.ToString("d MMM") · @x.CategoryName<small>@AccountName(x.AccountId)@(x.ToAccountId is Guid id?" → "+AccountName(id):"") @x.Note</small><small>Balance after: @AccountName(x.AccountId) @Money(BalanceAfter(x,x.AccountId)) @if(x.ToAccountId is Guid to){<text> · @AccountName(to) @Money(BalanceAfter(x,to))</text>}</small></span><b>@(x.Type==MoneyEntryType.Expense?"−":x.Type==MoneyEntryType.Income?"+":"↔")@Money(x.Amount)</b><div class="log-actions"><button @onclick="()=>EditLog(x)">Edit</button><button @onclick="()=>UseAgain(x)">Use again</button></div></div>}
 }
 else if(mode==1)
 {
@@ -103,18 +107,40 @@ else
     private MoneyAccount? renameAccount; private MoneyCategory? renameCategory;
     protected override async Task OnInitializedAsync(){var profile=await Repository.ReadAsync<UserProfileSettings>("user_profile");if(!string.IsNullOrWhiteSpace(profile?.Name))profileName=profile.Name.Trim();await Store.EnsureDefaultsAsync();await Reload();Recalc();}
     private async Task Reload(){accounts=await Store.AccountsAsync();categories=await Store.CategoriesAsync();entries=await Store.EntriesAsync();if(accounts.Any(a=>!a.Archived)&&!accounts.Any(a=>a.Id==accountId&&!a.Archived))accountId=accounts.First(a=>!a.Archived).Id;if(categories.Any(c=>!c.Archived&&c.Type==type)&&!categories.Any(c=>c.Id==categoryId&&!c.Archived))categoryId=categories.First(c=>!c.Archived&&c.Type==type).Id;if(accounts.Any(a=>!a.Archived&&a.Id!=accountId)&&!accounts.Any(a=>a.Id==toAccountId&&!a.Archived))toAccountId=accounts.First(a=>!a.Archived&&a.Id!=accountId).Id;}
+    private MoneyEntry? editingEntry;
+    private bool calculatorOpen;
+    private void ApplyCalculator(decimal value){amount=value;calculatorOpen=false;}
+    private async Task EditLog(MoneyEntry entry)
+    {
+        editingEntry=entry;type=entry.Type;amount=entry.Amount;date=entry.Date;note=entry.Note;
+        categoryId=entry.CategoryId??Guid.Empty;accountId=entry.AccountId;toAccountId=entry.ToAccountId??Guid.Empty;
+        await JS.InvokeVoidAsync("scrollToLogForm","expense-log-form");
+    }
+    private void CancelLogEdit(){editingEntry=null;amount=0;note="";date=today;OnTypeChanged();ReloadAccountSelection();}
+    private void ReloadAccountSelection()
+    {
+        if(!accounts.Any(a=>a.Id==accountId&&!a.Archived))accountId=accounts.FirstOrDefault(a=>!a.Archived)?.Id??Guid.Empty;
+        if(!accounts.Any(a=>a.Id==toAccountId&&!a.Archived&&a.Id!=accountId))toAccountId=accounts.FirstOrDefault(a=>!a.Archived&&a.Id!=accountId)?.Id??Guid.Empty;
+    }
     private async Task SaveEntry()
     {
         message="";
-        if(!accounts.Any(a=>a.Id==accountId&&!a.Archived)){message="Choose an active account first.";return;}
+        bool ValidAccount(Guid id,bool destination=false)=>accounts.Any(a=>a.Id==id&&(!a.Archived||(destination?editingEntry?.ToAccountId:editingEntry?.AccountId)==id));
+        if(!ValidAccount(accountId)){message="Choose an account first.";return;}
         if(amount<=0){message="Enter an amount greater than zero.";return;}
-        if(type==MoneyEntryType.Transfer&&(accountId==toAccountId||!accounts.Any(a=>a.Id==toAccountId&&!a.Archived))){message="Choose two different active accounts.";return;}
+        if(type==MoneyEntryType.Transfer&&(accountId==toAccountId||!ValidAccount(toAccountId,true))){message="Choose two different accounts.";return;}
         var c=type==MoneyEntryType.Transfer?null:categories.FirstOrDefault(c=>c.Id==categoryId&&!c.Archived&&c.Type==type);
-        if(type!=MoneyEntryType.Transfer&&c is null){message="Select an active category.";return;}
-        await Store.SaveEntryAsync(new(){Type=type,Amount=amount,CategoryId=c?.Id,CategoryName=c?.Name??"Transfer",AccountId=accountId,ToAccountId=type==MoneyEntryType.Transfer?toAccountId:null,Date=date,Note=note.Trim()});
-        amount=0;note="";await Reload();message=$"Logged successfully, {profileName}!";
+        var oldCategory=editingEntry is not null&&editingEntry.Type==type&&editingEntry.CategoryId.GetValueOrDefault()==categoryId;
+        if(type!=MoneyEntryType.Transfer&&c is null&&!oldCategory){message="Select an active category.";return;}
+        var entry=new MoneyEntry{Type=type,Amount=amount,CategoryId=type==MoneyEntryType.Transfer?null:c?.Id??editingEntry?.CategoryId,
+            CategoryName=type==MoneyEntryType.Transfer?"Transfer":c?.Name??editingEntry?.CategoryName??"",
+            AccountId=accountId,ToAccountId=type==MoneyEntryType.Transfer?toAccountId:null,Date=date,Note=note.Trim()};
+        if(editingEntry is not null)entry.Id=editingEntry.Id;
+        var wasEditing=editingEntry is not null;
+        await Store.SaveEntryAsync(entry);
+        CancelLogEdit();await Reload();message=wasEditing?"Transaction updated.":$"Logged successfully, {profileName}!";
     }
-    private void UseAgain(MoneyEntry entry){type=entry.Type;amount=entry.Amount;date=today;note=entry.Note;var activeAccounts=accounts.Where(a=>!a.Archived).ToList();if(activeAccounts.Any())accountId=activeAccounts.FirstOrDefault(a=>a.Id==entry.AccountId)?.Id??activeAccounts[0].Id;if(entry.Type==MoneyEntryType.Transfer){var destination=entry.ToAccountId;toAccountId=activeAccounts.FirstOrDefault(a=>a.Id==destination&&a.Id!=accountId)?.Id??activeAccounts.FirstOrDefault(a=>a.Id!=accountId)?.Id??Guid.Empty;}else{var activeCategory=categories.FirstOrDefault(c=>c.Id==entry.CategoryId&&!c.Archived&&c.Type==entry.Type)??categories.FirstOrDefault(c=>!c.Archived&&c.Type==entry.Type);if(activeCategory is not null)categoryId=activeCategory.Id;}message="Loaded the previous entry. Review it, then save.";}
+    private async Task UseAgain(MoneyEntry entry){editingEntry=null;type=entry.Type;amount=entry.Amount;date=today;note=entry.Note;var activeAccounts=accounts.Where(a=>!a.Archived).ToList();if(activeAccounts.Any())accountId=activeAccounts.FirstOrDefault(a=>a.Id==entry.AccountId)?.Id??activeAccounts[0].Id;if(entry.Type==MoneyEntryType.Transfer){var destination=entry.ToAccountId;toAccountId=activeAccounts.FirstOrDefault(a=>a.Id==destination&&a.Id!=accountId)?.Id??activeAccounts.FirstOrDefault(a=>a.Id!=accountId)?.Id??Guid.Empty;}else{var activeCategory=categories.FirstOrDefault(c=>c.Id==entry.CategoryId&&!c.Archived&&c.Type==entry.Type)??categories.FirstOrDefault(c=>!c.Archived&&c.Type==entry.Type);if(activeCategory is not null)categoryId=activeCategory.Id;}message="Loaded the previous entry. Review it, then save.";await JS.InvokeVoidAsync("scrollToLogForm","expense-log-form");}
     private async Task AddAccount(){if(string.IsNullOrWhiteSpace(newAccountName))return;await Store.SaveAccountAsync(new(){Name=newAccountName.Trim(),OpeningBalance=openingBalance});newAccountName="";openingBalance=0;await Reload();}
     private async Task AddCategory(){if(string.IsNullOrWhiteSpace(newCategoryName)){message="Enter a category name.";return;}await Store.SaveCategoryAsync(new(){Name=newCategoryName.Trim(),Type=newCategoryType,Icon=newCategoryIcon.Trim(),Color=newCategoryColor});newCategoryName="";newCategoryIcon="•";newCategoryColor="#6366f1";await Reload();message="Category added.";}
     private void OnTypeChanged(){var c=categories.FirstOrDefault(c=>!c.Archived&&c.Type==type);if(c is not null)categoryId=c.Id;}

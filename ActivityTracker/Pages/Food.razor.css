@@ -2,3 +2,4 @@
 
 @media(max-width:520px){.row{flex-wrap:wrap;align-items:flex-start}.row>span{flex:1 1 100%;min-width:0}.row>button{margin-left:auto}.manage-row{align-items:start}.manage-actions button{min-height:42px}}
 @media(max-width:600px){h1{font-size:1.5rem;margin:.35rem 0 .7rem}.panel{padding:.8rem;border-radius:14px}.panel h2{font-size:1rem}label{font-size:.86rem;margin:.5rem 0 .2rem}input,select{min-height:40px;padding:.52rem .6rem;font-size:.92rem}.primary{min-height:42px;padding:.55rem .75rem;font-size:.9rem}.seg button,.manage-tabs button{min-height:40px;font-size:.86rem}.create-card,.edit-card{padding:.75rem;margin:.6rem 0 .85rem}.manage-row{gap:.5rem;padding:.6rem 0}.manage-info small{font-size:.76rem}}
+.log-actions { display:flex; flex-wrap:wrap; gap:.4rem; }

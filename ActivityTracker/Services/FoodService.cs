@@ -19,7 +19,7 @@ public class FoodService(TrackerRepository store)
     }
     public async Task SaveCategoryAsync(FoodCategory category) { var xs=await CategoriesAsync(); var i=xs.FindIndex(x=>x.Id==category.Id); if(i<0)xs.Add(category);else xs[i]=category; await store.WriteAsync(CategoriesKey,xs); }
     public async Task DeleteCategoryAsync(Guid id) { var xs=await CategoriesAsync(); xs.RemoveAll(x=>x.Id==id); await store.WriteAsync(CategoriesKey,xs); }
-    public async Task SaveEntryAsync(FoodEntry entry) { var xs=await EntriesAsync(); xs.Add(entry); await store.WriteAsync(EntriesKey,xs); }
+    public async Task SaveEntryAsync(FoodEntry entry) { var xs=await EntriesAsync(); var i=xs.FindIndex(x=>x.Id==entry.Id); if(i<0)xs.Add(entry);else xs[i]=entry; await store.WriteAsync(EntriesKey,xs); }
     public async Task ClassifyEntryAsync(Guid id, FoodHealth health)
     {
         if(health==FoodHealth.Okay)return;

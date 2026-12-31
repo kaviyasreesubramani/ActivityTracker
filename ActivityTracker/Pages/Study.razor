@@ -17,8 +17,11 @@
         <div class="actions">@if(!timer.Running&&CurrentSeconds==0){<button class="primary" @onclick="StartTimer">Start</button>}else if(timer.Running){<button @onclick="PauseTimer">Pause</button><button class="primary" @onclick="StopTimer">Stop & save</button>}else{<button class="primary" @onclick="ResumeTimer">Resume</button><button @onclick="StopTimer">Stop & save</button>}</div>
         <small>Elapsed time uses timestamps and continues accurately when this page is inactive.</small>
     </section>
-    <section class="panel"><h2>Log a completed session</h2><label>Plan</label><select @bind="manualPlanId">@foreach(var p in plans.Where(p=>!p.Archived)){<option value="@p.Id">@p.Name</option>}</select><label>Duration (minutes)</label><input type="number" min="1" @bind="manualMinutes"/><label>Date and time</label><input type="datetime-local" @bind="manualStartedAt"/><label>Topics / notes</label><input @bind="manualNote"/><button class="primary" @onclick="SaveManual">Save session</button></section>
-    <h2>Recent sessions</h2>@foreach(var s in sessions.OrderByDescending(s=>s.StartedAt).Take(12)){<div class="row"><span>@s.PlanName<small>@s.StartedAt.ToString("d MMM, h:mm tt") · @s.Note</small></span><b>@Duration(s.DurationMinutes)</b><button @onclick="()=>UseAgain(s)">Use again</button></div>}
+    <section class="panel" id="study-log-form"><h2>@(editingSession is null?"Log a completed session":"Edit study session")</h2><label>Plan</label><select @bind="manualPlanId">
+        @if(editingSession is not null&&!plans.Any(p=>p.Id==editingSession.PlanId&&!p.Archived)){<option value="@editingSession.PlanId">@editingSession.PlanName (previous)</option>}
+        @foreach(var p in plans.Where(p=>!p.Archived)){<option value="@p.Id">@p.Name</option>}</select><label>Duration (minutes)</label><input type="number" min="1" @bind="manualMinutes"/><label>Date and time</label><input type="datetime-local" @bind="manualStartedAt"/><label>Topics / notes</label><input @bind="manualNote"/><button class="primary" @onclick="SaveManual">@(editingSession is null?"Save session":"Save changes")</button>
+        @if(editingSession is not null){<button @onclick="CancelSessionEdit">Cancel</button>}</section>
+    <h2>Recent sessions</h2>@foreach(var s in sessions.OrderByDescending(s=>s.StartedAt)){<div class="row"><span>@s.PlanName<small>@s.StartedAt.ToString("d MMM, h:mm tt") · @s.Note</small></span><b>@Duration(s.DurationMinutes)</b><div class="log-actions"><button @onclick="()=>EditSession(s)">Edit</button><button @onclick="()=>UseAgain(s)">Use again</button></div></div>}
 }
 else if(mode==1)
 {
@@ -55,8 +58,38 @@ else
     private async Task TickAsync(){try{ticker=new PeriodicTimer(TimeSpan.FromSeconds(1));while(await ticker.WaitForNextTickAsync(tickCts!.Token)){if(timer.Mode=="Countdown"&&CurrentSeconds>=timer.DurationSeconds){await InvokeAsync(StopTimer);return;}await InvokeAsync(StateHasChanged);}}catch(OperationCanceledException){} }
     private void StartTicker(){StopTicker();tickCts=new();_ = TickAsync();}private void StopTicker(){tickCts?.Cancel();tickCts?.Dispose();tickCts=null;ticker?.Dispose();ticker=null;}
     private async Task UseStopwatch(){if(!timer.Running){timer.Mode="Stopwatch";timer.ElapsedBeforeStartSeconds=0;timer.DurationSeconds=0;await Store.SaveTimerAsync(timer);}}private async Task UseCountdown(){if(!timer.Running){timer.Mode="Countdown";timer.ElapsedBeforeStartSeconds=0;timer.DurationSeconds=0;await Store.SaveTimerAsync(timer);}}
-    private async Task SaveManual(){var p=plans.FirstOrDefault(p=>p.Id==manualPlanId&&!p.Archived);if(p is null||manualMinutes<1){message="Select a plan and enter a positive duration.";return;}await Store.SaveSessionAsync(new(){PlanId=p.Id,PlanName=p.Name,DurationMinutes=manualMinutes,StartedAt=manualStartedAt,EndedAt=manualStartedAt.AddMinutes(manualMinutes),Note=manualNote.Trim()});manualNote="";await ReloadSessions();message=$"Study session saved, {profileName}!";}
-    private void UseAgain(StudySession session){var plan=plans.FirstOrDefault(p=>p.Id==session.PlanId&&!p.Archived)??plans.FirstOrDefault(p=>!p.Archived);if(plan is null){message="Create a study plan before reusing this session.";return;}manualPlanId=plan.Id;manualMinutes=session.DurationMinutes;manualStartedAt=DateTime.Now;manualNote=session.Note;message="Loaded the previous session. Review it, then save.";}
+    private StudySession? editingSession;
+    private async Task EditSession(StudySession session)
+    {
+        editingSession=session;manualPlanId=session.PlanId;manualMinutes=session.DurationMinutes;
+        manualStartedAt=session.StartedAt;manualNote=session.Note;
+        await JS.InvokeVoidAsync("scrollToLogForm","study-log-form");
+    }
+    private void CancelSessionEdit()
+    {
+        editingSession=null;manualNote="";manualStartedAt=DateTime.Now;
+        if(!plans.Any(p=>p.Id==manualPlanId&&!p.Archived))manualPlanId=plans.FirstOrDefault(p=>!p.Archived)?.Id??Guid.Empty;
+    }
+    private async Task SaveManual()
+    {
+        var plan=plans.FirstOrDefault(p=>p.Id==manualPlanId&&!p.Archived);
+        var old=editingSession is not null&&editingSession.PlanId==manualPlanId;
+        if((plan is null&&!old)||manualMinutes<1){message="Select a plan and enter a positive duration.";return;}
+        var session=new StudySession{PlanId=manualPlanId,PlanName=plan?.Name??editingSession!.PlanName,
+            DurationMinutes=manualMinutes,StartedAt=manualStartedAt,EndedAt=manualStartedAt.AddMinutes(manualMinutes),Note=manualNote.Trim()};
+        var wasEditing=editingSession is not null;
+        if(wasEditing)session.Id=editingSession!.Id;
+        await Store.SaveSessionAsync(session);CancelSessionEdit();await ReloadSessions();
+        message=wasEditing?"Study session updated.":$"Study session saved, {profileName}!";
+    }
+    private async Task UseAgain(StudySession session)
+    {
+        editingSession=null;
+        var plan=plans.FirstOrDefault(p=>p.Id==session.PlanId&&!p.Archived)??plans.FirstOrDefault(p=>!p.Archived);
+        if(plan is null){message="Create a study plan before reusing this session.";return;}
+        manualPlanId=plan.Id;manualMinutes=session.DurationMinutes;manualStartedAt=DateTime.Now;manualNote=session.Note;
+        message="Loaded the previous session. Review it, then save.";await JS.InvokeVoidAsync("scrollToLogForm","study-log-form");
+    }
     private async Task AddPlan(){if(string.IsNullOrWhiteSpace(newPlanName)||newPlanMinutes<1){message="Enter a plan name and positive target.";return;}if(newPlanEnd is DateOnly end&&end<newPlanStart){message="End date cannot be before start date.";return;}await Store.SavePlanAsync(new(){Name=newPlanName.Trim(),TargetMinutes=newPlanMinutes,Frequency=Enum.Parse<StudyTargetFrequency>(newPlanFrequency),StartDate=newPlanStart,EndDate=newPlanEnd});newPlanName="";plans=await Store.PlansAsync();SetSelectedPlans();message="Study plan created.";}
     private void BeginEdit(StudyPlan p){editingPlan=p;editName=p.Name;editMinutes=p.TargetMinutes;editFrequency=p.Frequency.ToString();editStart=p.StartDate;editEnd=p.EndDate;}
     private async Task SavePlanEdit(){if(editingPlan is null||string.IsNullOrWhiteSpace(editName)||editMinutes<1){message="Enter a plan name and positive target.";return;}if(editEnd is DateOnly end&&end<editStart){message="End date cannot be before start date.";return;}editingPlan.Name=editName.Trim();editingPlan.TargetMinutes=editMinutes;editingPlan.Frequency=Enum.Parse<StudyTargetFrequency>(editFrequency);editingPlan.StartDate=editStart;editingPlan.EndDate=editEnd;await Store.SavePlanAsync(editingPlan);editingPlan=null;plans=await Store.PlansAsync();SetSelectedPlans();message="Study plan updated.";}
